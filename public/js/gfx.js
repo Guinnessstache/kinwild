@@ -213,7 +213,7 @@ export function animateCharacter(g, dt, speed, mode) {    // mode 0 idle 1 walk 
 }
 export function makeLabel(text, color = '#fff') {
   const c = document.createElement('canvas'); c.width = 320; c.height = 64; const x = c.getContext('2d');
-  x.font = '700 34px "Trebuchet MS",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 7; x.strokeStyle = 'rgba(20,14,8,.85)'; x.strokeText(text, 160, 32); x.fillStyle = color; x.fillText(text, 160, 32);
+  x.font = '600 36px "Barlow Condensed",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 6; x.strokeStyle = 'rgba(8,12,12,.75)'; x.strokeText(text, 160, 32); x.fillStyle = color; x.fillText(text, 160, 32);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true })); s.scale.set(2.6, .52, 1); s.position.y = 2.45; return s;
 }

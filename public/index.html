@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kinwild</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🌲%3C/text%3E%3C/svg%3E">
+<link rel="preload" href="ui/items.webp" as="image">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{ "imports": { "three": "/vendor/three.module.min.js", "three/addons/": "/vendor/addons/" } }</script>
 <script src="/socket.io/socket.io.js"></script>
@@ -16,7 +17,7 @@
 <div id="login">
   <form id="loginForm" autocomplete="off">
     <h1>Kinwild</h1>
-    <p class="sub">Gather. Build. Farm. Survive — together.</p>
+    <p class="sub">Gather, build, farm and survive together.</p>
     <label>Your name<input id="lname" maxlength="14" placeholder="e.g. Dad" required></label>
     <label>Secret PIN<input id="lpin" type="password" maxlength="20" placeholder="pick one and remember it" required></label>
     <div class="looks">
@@ -24,7 +25,7 @@
       <div><span>Hair</span><div class="sw" id="swHair"></div></div>
       <div><span>Skin</span><div class="sw" id="swSkin"></div></div>
     </div>
-    <button type="submit">Play</button>
+    <button type="submit" class="pri">Play</button>
     <p id="lerr"></p>
     <p class="fine">New name = new character. Same name + PIN brings your character back on any computer.</p>
   </form>
@@ -33,16 +34,17 @@
 <div id="hud" hidden>
   <div id="hurt"></div>
   <div id="cross"></div>
+  <canvas id="compass" width="800" height="68"></canvas>
   <div id="vitals">
-    <div class="bar hp"><span>❤</span><i id="bHp"></i><em id="hpTxt"></em></div>
-    <div class="bar food"><span>🍖</span><i id="bFood"></i><em id="foodTxt"></em></div>
-    <div class="bar water"><span>💧</span><i id="bWater"></i><em id="waterTxt"></em></div>
-    <div class="bar mana"><span>🔮</span><i id="bMana"></i><em id="mpTxt"></em></div>
-    <div class="bar energy"><span>⚡</span><i id="bEn"></i><em id="enTxt"></em></div>
-    <div class="bar stam"><span>🏃</span><i id="bStam"></i></div>
+    <div class="bar hp"><span></span><s><i id="bHp"></i></s><em id="hpTxt"></em></div>
+    <div class="bar mana"><span></span><s><i id="bMana"></i></s><em id="mpTxt"></em></div>
+    <div class="bar energy"><span></span><s><i id="bEn"></i></s><em id="enTxt"></em></div>
+    <div class="bar food"><span></span><s><i id="bFood"></i></s><em id="foodTxt"></em></div>
+    <div class="bar water"><span></span><s><i id="bWater"></i></s><em id="waterTxt"></em></div>
+    <div class="bar stam full"><s><i id="bStam"></i></s></div>
   </div>
   <div id="right">
-    <canvas id="mini" width="170" height="170"></canvas>
+    <canvas id="mini" width="344" height="344"></canvas>
     <div id="clock"></div>
     <div id="quest"></div>
   </div>
@@ -53,7 +55,7 @@
   <div id="heldName"></div>
   <div id="hotbar"></div>
   <div id="buildbar" hidden></div>
-  <div id="chat"><div id="chatlog"></div><input id="chatin" maxlength="160" placeholder="Enter = chat  ·  /c clan  ·  /p party"></div>
+  <div id="chat"><div id="chatlog"></div><input id="chatin" maxlength="160" placeholder="Enter to chat, /c clan, /p party"></div>
   <div id="party"></div>
   <div id="abil"></div>
   <div id="fps" hidden></div>
@@ -62,10 +64,11 @@
 
 <div id="panel" hidden>
   <div id="tabs"></div>
-  <button id="pclose" title="Close (Esc)">✕</button>
+  <button id="pclose" title="Close (Esc)"></button>
   <div id="pbody"></div>
 </div>
 <div id="osk" hidden></div>
+<div id="tip" hidden></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -120,6 +120,7 @@ The "Next step" box walks new players through 19 steps from punching a tree to f
 
 - **New build mode.** Press **B** (controller: D-pad →) to start building. A palette at the bottom shows the pieces: **1–6** pick a type, the **mouse wheel** or **Q/E** (LB/RB) pick a piece. No more menus.
 - **Aim with the dot.** Pieces snap to what the middle of the screen points at. Point at the edge of a foundation, floor or roof piece to add the next one beside it; point at a wall to stack another on top; point at a wall top to put a roof or ceiling over that room.
+- **Interface.** Item and building pictures are one sheet, `public/ui/items.webp`, rendered from 3D models; `public/js/icons.js` maps them. A new item without a picture falls back to the emoji in `shared/data.js`.
 - **Right-click removes** the piece outlined in red (controller: Y), anywhere you can see it. You get half the materials back. With the hammer in hand, click starts building and right-click takes apart the piece under the dot.
 - **F flies the camera** while building (controller: R3) and stays on while you switch pieces.
 - **V toggles first-person view** (controller: R3 outside build mode).

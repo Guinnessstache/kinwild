@@ -4,7 +4,7 @@ Trees, bark and leaf textures, rocks, wildflowers
   EZ-Tree by Daniel Greenheck, MIT License, https://github.com/dgreenheck/ez-tree
   (tree shapes generated with it, then reduced and packed for this game)
 
-Human, fox (used for the wolf) and horse (used for the deer) bodies, rigs and animations
+Human skeleton and animations (worn by the hero), fox (used for the wolf) and horse (used for the deer) bodies, rigs and animations
   Mesh2Motion, CC0 (public domain), https://github.com/Mesh2Motion/mesh2motion-app
   (recoloured and dressed for this game)
 
@@ -20,7 +20,7 @@ Grass ground texture
 Water ripple texture
   three.js examples, MIT License, https://github.com/mrdoob/three.js
 
-Wood, thatch, stone, cloth and noise textures, and the rabbit, hen, boar, bear and spider
+The hero (hero.bin.gz, hero.webp, hero_n.webp, hero_m.webp), wood, thatch, stone, cloth and noise textures, and the rabbit, hen, boar, bear and spider
   Made for Kinwild.
 ----
 MIT License (EZ-Tree: Copyright (c) 2024 Daniel Greenheck; three.js: Copyright (c) 2010-2026 three.js authors)

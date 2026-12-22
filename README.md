@@ -31,7 +31,7 @@ Free Render services sleep after about 15 minutes with nobody connected; the fir
 
 Esc > Menu > Graphics switches between **Fast**, **Classic** (the original low-poly look), **Realistic** and **Realistic Max**. Realistic is the default on computers with a real graphics card. It lowers its own drawing resolution when the frame rate drops, and on a first visit it falls back to Classic if that is not enough. "Show frame rate" in the same menu displays fps and the current sharpness.
 
-The realistic renderer is in `public/js/hd/`, its models and textures in `public/hd/` (about 9 MB, credits in `public/hd/CREDITS.txt`). `public/js/gfx.js` is still the Classic look.
+The realistic renderer is in `public/js/hd/`, its models and textures in `public/hd/` (about 12 MB, credits in `public/hd/CREDITS.txt`). `public/js/gfx.js` is still the Classic look.
 
 ## Settings (environment variables)
 

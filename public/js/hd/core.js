@@ -22,6 +22,8 @@ async function gz(u) { const r = await fetch(BASE + u); if (!r.ok) throw new Err
 for (const k of ['grass', 'dirt', 'rockc', 'gravel', 'leaf_oak', 'leaf_ash', 'leaf_aspen', 'leaf_pine', 'bark_oak', 'bark_aspen', 'bark_pine', 'rock1_c', 'wood', 'straw', 'stone']) tex(k, true);
 for (const k of ['noise', 'rockn', 'graveln', 'watern', 'bark_oak_n', 'bark_aspen_n', 'bark_pine_n', 'rock1_n', 'wood_n', 'straw_n', 'stone_n', 'cloth_n']) tex(k, false);
 tex('trees_atlas', true, false);
+tex('hero', true, false); tex('hero_n', false, false); tex('hero_m', false, false); job(gz('hero.bin.gz').then(r => r.arrayBuffer()).then(b => A.heroBin = b));
+for (const k of ['hero', 'hero_n', 'hero_m']) T[k].flipY = true;
 const image = k => job(new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = BASE + k + '.webp'; }));
 job(gz('trees.bin.gz').then(r => r.arrayBuffer()).then(b => A.treeBin = b)); job(fetch(BASE + 'trees.json').then(r => r.json()).then(j => A.trees = j));
 job(gz('props.json.gz').then(r => r.json()).then(j => A.props = j)); job(gz('beasts.json.gz').then(r => r.json()).then(j => A.beasts = j));

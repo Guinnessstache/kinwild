@@ -1,5 +1,5 @@
 // Classes, gear, containers, parties, trading, voice signalling and other systems, mixed into Game.
-import { ITEMS, STRUCTS, ANIMALS, SCROLLS, UPGRADE, ABIL_CD, WSKILL, COST, ABIL_COST, calcStats, combatLevel, gearSt } from '../shared/data.js';
+import { ITEMS, STRUCTS, ANIMALS, SCROLLS, UPGRADE, HOME, kindOf, ABIL_CD, WSKILL, COST, ABIL_COST, calcStats, combatLevel, gearSt } from '../shared/data.js';
 import { heightAt, zoneAt, SPAWN } from '../shared/terrain.js';
 
 const STACK = 99, HOUR = 3600000;
@@ -76,6 +76,46 @@ const methods = {
     if (moved) { p._inv = true; this.dirty = true; }
     this.toast(p, moved ? `Stored ${moved} item${moved > 1 ? 's' : ''}` : open.length ? 'Nothing in your bag matches what is stored here' : 'No chest of yours nearby', moved ? 'good' : '');
     return { ok: moved };
+  },
+  // Every chest and station of yours in the house you are standing in (foundations that touch), or close by when you are outside
+  houseBoxes(p) {
+    const F = new Map(), key = (x, z) => Math.round(x / 4) + ',' + Math.round(z / 4), mine = s => s.o === p.id || (p.clan && this.canUse(p, s) && this.players.get(s.o)?.clan === p.clan);
+    for (const s of this.structs.values()) if (STRUCTS[s.t].kind === 'foundation' && this.near(p, s, 80)) F.set(key(s.x, s.z), s);
+    const house = new Set(), todo = []; let first = null, bd = 7; for (const [k, s] of F) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd) { bd = d; first = k; } } if (first) todo.push(first);
+    while (todo.length) { const k = todo.pop(); if (house.has(k) || !F.has(k)) continue; house.add(k); const [x, z] = k.split(',').map(Number); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) todo.push((x + i) + ',' + (z + j)); }
+    const out = []; for (const s of this.structs.values()) if (this.inv(s) && mine(s) && (this.near(p, s, 10) || (house.has(key(s.x, s.z)) && this.near(p, s, 70)))) out.push(s);
+    return out.sort((a, b) => a.id - b.id);
+  },
+  // One button for the whole house: materials go to the station that uses them, everything else is shared out over the chests, one
+  // kind of thing per chest where there is room. Your gear, tools, meals and potions stay in your bag.
+  onTidy(p, d) {
+    const all = this.houseBoxes(p), chests = all.filter(s => s.t === 'chest'), stations = all.filter(s => s.t !== 'chest'); if (!all.length) return this.toast(p, 'No chests or stations of yours here');
+    const count = lists => { const c = {}; for (const l of lists) for (const it of l) if (it) c[it.id] = (c[it.id] || 0) + it.n; return JSON.stringify(Object.entries(c).sort()); }, before = count([p.inv, ...all.map(s => s.d.inv)]);
+    const goes = it => stk(it) && (HOME[it.id] || ['building', 'materials', 'seeds'].includes(kindOf(it.id))), bag = p.inv.map(it => it && { ...it }), New = new Map(all.map(s => [s, Array(s.d.inv.length).fill(null)]));
+    // where each kind already lives, so chests keep their purpose from one tidy to the next
+    const lives = new Map(chests.map(s => [s, {}])); for (const s of chests) for (const it of s.d.inv) if (it) lives.get(s)[kindOf(it.id)] = (lives.get(s)[kindOf(it.id)] || 0) + 1;
+    const own = new Map(), free = l => l.some(x => !x);
+    const plan = list => {       // the chest that already holds the most of a kind keeps it; kinds without one take an empty-handed chest, biggest kind first
+      const need = {}, taken = new Set(own.values()); for (const it of list) { const k = kindOf(it.id); need[k] = (need[k] || 0) + 1; } const kinds = Object.keys(need).filter(k => !own.has(k)).sort((a, b) => need[b] - need[a] || a.localeCompare(b));
+      const set = (k, s) => { own.set(k, s); taken.add(s); }, pairs = kinds.flatMap(k => chests.map(s => [lives.get(s)[k] || 0, k, s])).filter(x => x[0]).sort((a, b) => b[0] - a[0] || a[2].id - b[2].id || a[1].localeCompare(b[1]));
+      for (const [, k, s] of pairs) if (!own.has(k) && !taken.has(s)) set(k, s); for (const k of kinds) if (!own.has(k)) { const s = chests.find(s => !taken.has(s)); if (s) set(k, s); }
+    };
+    let used = new Set(); const place = it => {
+      if (HOME[it.id] && stk(it)) for (const s of stations) if (s.t === HOME[it.id] && this.put(New.get(s), it) <= 0) return 0;
+      const k = kindOf(it.id), home = own.get(k), rest = chests.filter(s => s !== home).sort((a, b) => (lives.get(b)[k] || 0) - (lives.get(a)[k] || 0) || used.has(a) - used.has(b));
+      for (const s of [home, ...rest].filter(Boolean)) if (this.put(New.get(s), it) <= 0) return 0;
+      return it.n;
+    };
+    const held = all.flatMap(s => s.d.inv.filter(Boolean).map(it => ({ it: { ...it }, s })));
+    const pool = held.map(h => h.it).sort((a, b) => kindOf(a.id).localeCompare(kindOf(b.id)) || ITEMS[a.id].n.localeCompare(ITEMS[b.id].n) || (b.q || 0) - (a.q || 0)); plan(pool.filter(it => !HOME[it.id])); plan(bag.slice(8).filter(it => it && goes(it) && !HOME[it.id])); used = new Set(own.values());
+    let left = pool.filter(it => place(it) > 0); left = left.filter(it => { for (const s of all) if (this.put(New.get(s), it) <= 0) return false; return true; });        // no room where it belongs: any free slot will do
+    if (left.length) return this.toast(p, 'Everything is too full to tidy. Add a chest', 'bad');
+    let moved = 0, full = false; if (!d?.keep) for (let i = 8; i < bag.length; i++) { const it = bag[i]; if (!it || !goes(it)) continue; const n = it.n; place(it); moved += n - it.n; if (it.n <= 0) bag[i] = null; else full = true; }
+    for (const [s, l] of New) { const o = l.filter(Boolean).sort((a, b) => kindOf(a.id).localeCompare(kindOf(b.id)) || ITEMS[a.id].n.localeCompare(ITEMS[b.id].n) || (b.q || 0) - (a.q || 0) || b.n - a.n); New.set(s, l.map((_, i) => o[i] || null)); }
+    if (count([bag, ...New.values()]) !== before) { console.error('tidy lost something, left everything as it was', p.id); return this.toast(p, 'Could not tidy, nothing was moved', 'bad'); }
+    for (const [s, l] of New) s.d.inv = l; for (let i = 0; i < bag.length; i++) p.inv[i] = bag[i]; p._inv = true; this.dirty = true; for (const s of all) this.sendChest(s.id);
+    const parts = [chests.length && `${chests.length} chest${chests.length > 1 ? 's' : ''}`, stations.length && `${stations.length} station${stations.length > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
+    this.toast(p, `Tidied ${parts}${moved ? `, put away ${moved} item${moved > 1 ? 's' : ''}` : ''}${full ? '. Some did not fit, add a chest' : ''}`, full ? '' : 'good'); return { ok: 1, moved };
   },
   onUpgrade(p) {
     const s = this.structs.get(p.chest); if (!s || !STRUCTS[s.t].store || !this.cont(p, 1)) return;

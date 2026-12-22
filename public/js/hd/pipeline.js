@@ -145,7 +145,8 @@ void main(){
     this.u.rVP.value.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse);
     // clip everything below the water with a slanted near plane
     const pl = new THREE.Plane(v3(0, 1, 0), -(wy - .05)).applyMatrix4(rc.matrixWorldInverse), cp = new THREE.Vector4(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant), e = rc.projectionMatrix.elements, q = new THREE.Vector4((Math.sign(cp.x) + e[8]) / e[0], (Math.sign(cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); cp.multiplyScalar(2 / cp.dot(q)); e[2] = cp.x; e[6] = cp.y; e[10] = cp.z + 1; e[14] = cp.w;
-    r.shadowMap.needsUpdate = false; U.uMid.value = -100;       // the mirror image must not redraw the shadows: it leaves out trees and people r.setClearColor(0, 0); r.setRenderTarget(this.ref); r.clear(); r.render(scene, rc); U.uMid.value = Q.mid;
+    r.shadowMap.needsUpdate = false; U.uMid.value = -100;       // the mirror image must not redraw the shadows: it leaves out trees and people
+    r.setClearColor(0, 0); r.setRenderTarget(this.ref); r.clear(); r.render(scene, rc); U.uMid.value = Q.mid;
   }
   render(scene, cam, sun, W) {
     const r = this.r, u = this.u; r.autoClear = false; cam.updateMatrixWorld();

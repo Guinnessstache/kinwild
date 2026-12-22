@@ -1,5 +1,6 @@
 // Everything visual: low-poly models built from code (no art files), terrain, sky, water, lighting.
 import * as THREE from 'three';
+import { weaponEnchant, armorEnchant } from './enchant.js';
 import { heightAt, moistAt, genNodes, zones2, THEMES, N, SIZE, HALF, rnd } from '/shared/terrain.js';
 import { CROPS, STRUCTS, ITEMS } from '/shared/data.js';
 
@@ -64,22 +65,10 @@ const GEARC = {
   plate: [{ base: '#aeb6bf', dark: '#6f7780', trim: '#5e6670' }, { base: '#dfe6ee', dark: '#8a96a8', trim: '#e6c34a' }],
 };
 export const QCOL = ['#d9d2c2', '#6fd36f', '#5aa9ff', '#c77dff'];
-const FXC = { pow: '#ff8a2a', mend: '#6dff8a', mreg: '#5ab8ff', ereg: '#ffe14a', hp: '#ff4d5e', arm: '#e8eef5' };
 const GLOWV = new THREE.MeshBasicMaterial({ vertexColors: true });
 const MG = parts => { const m = new THREE.Mesh(merge(parts), GLOWV); return m; };       // unlit = looks like it glows
 const parseKey = k => { if (!k) return null; const [id, q, st] = String(k).split(':'); const d = ITEMS[id]; return d ? { id, d, q: +q || 0, st: st || '' } : null; };
-let _dot = null;
-function dotTex() {       // soft round glow for particles
-  if (_dot) return _dot; const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
-  return (_dot = new THREE.CanvasTexture(c));
-}
-export function addFx(u, anchor, type, q, o = {}) {        // a little cloud of particles that move by themselves (see animateCharacter)
-  const n = Math.max(3, Math.round((q >= 3 ? 16 : 7) * (o.mul || 1))), pos = new Float32Array(n * 3), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.PointsMaterial({ color: FXC[type] || '#ffffff', map: dotTex(), size: q >= 3 ? .22 : .16, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending });
-  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; anchor.add(pts);
-  u.fx.push({ pts, pos, n, type, seed: Array.from({ length: n }, () => Math.random()), cy: o.cy ?? 0, r: o.r ?? .45, h: o.h ?? 1 });
-}
+export function addFx(u, anchor, type, q, o = {}) { const pts = armorEnchant(type, q, o); if (pts) { anchor.add(pts); u.fx.push({ pts }); } }        // particles around armour (see enchant.js)
 export function makeCharacter(look, armor, eq = []) {
   const g = new THREE.Group(), { shirt, hair, skin } = look;
   const [hd, ch, lg] = [0, 1, 2].map(i => parseKey(eq[i])), C = x => x && GEARC[x.d.mat]?.[(x.d.tr || 1) - 1];
@@ -162,42 +151,17 @@ const HELD = {
   torch: () => [P(cyl(.03, .04, .6, 5), '#7a5536', 0, .2, 0)],
   water: () => [P(ico(.14), '#8a5a33', 0, 0, .05, 0, 0, 0, 1, 1.3, .7)],
 };
-// the glowing part of a Superior / Epic weapon: its blade, head or string
-const HELD_GLOW = {
-  sword: (c, q) => [P(box(q >= 3 ? .1 : .03, .8, q >= 3 ? .04 : .035), c, 0, .58, q >= 3 ? 0 : .02)],
-  spear: c => [P(cone(.075, .32, 4), c, 0, 1.5, 0)],
-  bow: c => [P(box(.02, 1, .02), c, 0, .15, 0)],
-  staff: c => [P(ico(.15), c, 0, 1.38, 0)],
-};
-const FX_AT = { sword: { cy: .55, r: .12, h: .8 }, spear: { cy: 1.3, r: .15, h: .5 }, bow: { cy: .15, r: .2, h: .9 }, staff: { cy: 1.35, r: .22, h: .4 } };
 export function setHeld(char, key) {
   const u = char.userData; if (u.held === key) return; u.held = key;
   u.hand.clear(); u.light = null; u.fx = u.fx.filter(f => f.pts.parent !== u.hand); if (!key) return;
   const x = parseKey(key), def = x?.d; if (!def) return;
   const f = HELD[def.tool], tier = def.tier === 'iron' || def.tr === 2 || String(x.id).startsWith('iron') ? '#d7dde2' : '#8e9499';
-  if (f) { u.hand.add(M(f(def.tr === 2 ? '#e8eef5' : tier), false)); u.hand.rotation.x = Math.PI / 2 - .3; }
+  let blade = null; if (f) { const m = M(f(def.tr === 2 ? '#e8eef5' : tier), false); blade = m.geometry; u.hand.add(m); u.hand.rotation.x = Math.PI / 2 - .3; }
   else { u.hand.add(M([P(box(.16, .16, .16), def.food ? '#d9534f' : '#c49a6c', 0, 0, .05)], false)); u.hand.rotation.x = 0; }
-  if (def.gear && x.q >= 2 && HELD_GLOW[def.tool]) { u.hand.add(MG(HELD_GLOW[def.tool](QCOL[x.q], x.q))); addFx(u, u.hand, x.st, x.q, FX_AT[def.tool]); }
-  else if (def.gear && x.q === 1 && HELD_GLOW[def.tool]) u.hand.add(M(HELD_GLOW[def.tool](QCOL[1], 1).map(g => g.scale(1.02, 1.02, 1.02)), false));
+  const en = def.gear && blade && weaponEnchant(def.tool, x.st, x.q, blade); if (en) u.hand.add(en);
   if (def.tool === 'torch') { const fl = new THREE.Mesh(cone(.09, .25, 5), GLOW); fl.position.y = .6; u.hand.add(fl); const l = new THREE.PointLight('#ffb060', 14, 16, 1.6); l.position.y = .7; u.hand.add(l); }
 }
-// particle motion for each effect type (all positions are local to the anchor, so they follow the body or the weapon)
-export function stepFx(f, t) {
-  const { pos, n, seed, cy, r, h } = f;
-  for (let i = 0; i < n; i++) {
-    const s = seed[i], k = i * 3; let x, y, z;
-    switch (f.type) {
-      case 'pow': case 'hp': { const a = (t * (f.type === 'pow' ? .9 : .45) + s) % 1, ang = s * 40; x = Math.cos(ang) * r * (1 - a * .5); z = Math.sin(ang) * r * (1 - a * .5); y = cy - h * .5 + a * h * 1.4; break; }        // embers / life motes rise
-      case 'mend': { const a = (t * .35 + s) % 1, ang = s * 30 + t * 1.5; x = Math.cos(ang) * r * .9; z = Math.sin(ang) * r * .9; y = cy - h * .5 + a * h * 1.2; break; }         // healing motes spiral up
-      case 'mreg': { const ang = s * 6.283 + t * (1.2 + s); x = Math.cos(ang) * r * 1.1; z = Math.sin(ang) * r * 1.1; y = cy + Math.sin(t * 2 + s * 9) * h * .45; break; }          // arcane orbs circle
-      case 'ereg': { const j = Math.floor(t * 14 + s * 7); x = (rnd(i, j, 1) - .5) * r * 2; z = (rnd(i, j, 2) - .5) * r * 2; y = cy + (rnd(i, j, 3) - .5) * h; break; }                  // electric crackle jumps around
-      default: { const j = Math.floor(t * 3 + s * 5); x = (rnd(i, j, 4) - .5) * r * 1.8; z = (rnd(i, j, 5) - .5) * r * 1.8; y = cy + (rnd(i, j, 6) - .5) * h; }                      // armor glints
-    }
-    pos[k] = x; pos[k + 1] = y; pos[k + 2] = z;
-  }
-  f.pts.geometry.attributes.position.needsUpdate = true;
-  if (f.type === 'ereg' || f.type === 'arm') f.pts.material.opacity = .55 + .45 * Math.abs(Math.sin(t * 9 + seed[0] * 5));
-}
+export function stepFx() { }        // particles move by themselves now (enchant.js)
 export function animateCharacter(g, dt, speed, mode) {    // mode 0 idle 1 walk 2 run 3 sneak 4 swim
   const u = g.userData; u.phase += dt * (2 + speed * 1.7); u.t += dt;
   if (g.visible) for (const f of u.fx) stepFx(f, u.t);
@@ -211,11 +175,17 @@ export function animateCharacter(g, dt, speed, mode) {    // mode 0 idle 1 walk 
   u.body.rotation.x = mode === 4 ? .9 : mode === 3 ? .3 : amp * .08;
   u.head.rotation.x = mode === 4 ? -.7 : 0;
 }
-export function makeLabel(text, color = '#fff') {
-  const c = document.createElement('canvas'); c.width = 320; c.height = 64; const x = c.getContext('2d');
-  x.font = '600 36px "Barlow Condensed",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 6; x.strokeStyle = 'rgba(8,12,12,.75)'; x.strokeText(text, 160, 32); x.fillStyle = color; x.fillText(text, 160, 32);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true })); s.scale.set(2.6, .52, 1); s.position.y = 2.45; return s;
+// A name tag: small, clean text with a soft shadow. It keeps a readable size as you move away and fades out in the distance.
+export function makeLabel(text, color = '#fff', tag = '', tagColor = '#e6b566') {
+  const c = document.createElement('canvas'), t = new THREE.CanvasTexture(c), mat = new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true }), s = new THREE.Sprite(mat); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; let w = 1;
+  const draw = () => {
+    const x = c.getContext('2d'), F = '600 44px "Barlow Condensed", "Arial Narrow", sans-serif', G = '600 34px "Barlow Condensed", "Arial Narrow", sans-serif'; x.font = F; const a = x.measureText(text).width; x.font = G; const b = tag ? x.measureText(tag).width + 14 : 0;
+    c.width = Math.ceil(a + b + 40); c.height = 72; w = c.width / c.height; x.textBaseline = 'alphabetic'; x.shadowColor = 'rgba(0,0,0,.85)'; x.shadowBlur = 7; x.shadowOffsetY = 2;
+    for (let i = 0; i < 2; i++) { if (tag) { x.font = G; x.fillStyle = tagColor; x.fillText(tag, 20, 50); } x.font = F; x.fillStyle = color; x.fillText(text, 20 + b, 50); } t.dispose(); t.needsUpdate = true;
+  };
+  draw(); document.fonts?.load('600 44px "Barlow Condensed"').then(draw).catch(() => { });
+  const at = new THREE.Vector3(); s.position.y = 2.28; s.scale.set(.29 * w, .29, 1);
+  s.onBeforeRender = (r, sc, cam) => { const d = at.setFromMatrixPosition(s.matrixWorld).distanceTo(cam.position), h = .29 * Math.max(.6, .55 + d / 18); s.scale.set(h * w, h, 1); mat.opacity = Math.min(1, Math.max(0, (70 - d) / 20)) * .96; }; return s;
 }
 
 // ---- animals ----

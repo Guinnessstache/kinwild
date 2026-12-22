@@ -6,6 +6,7 @@ import { CROPS, STRUCTS, ITEMS } from '/shared/data.js';
 import { rnd } from '/shared/terrain.js';
 import { Q, V, v3, C, sm, T, A, U, patch } from './core.js';
 import * as G0 from '../gfx.js';
+import { weaponEnchant, enchantColor } from '../enchant.js';
 export const { QCOL, NODE_H, ANIMAL_R, makeLabel } = G0;
 
 let sd = 1; const seed = s => { sd = s | 0; }, R = () => { sd = (sd + 0x6D2B79F5) | 0; let t = Math.imul(sd ^ (sd >>> 15), 1 | sd); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -216,7 +217,7 @@ export function setHeld(char, key) {
   const gk = 'held' + (f ? d.tool + (d.tr || 1) + (d.tier || '') + (String(x.id).startsWith('iron') ? 'i' : '') : d.food ? 'food' : 'item'), t2 = d.tr === 2, col = t2 ? '#dfe6ee' : d.tier === 'iron' || String(x.id).startsWith('iron') ? '#b4bac2' : '#75777a';
   const geo = once(gk, () => { const K = new Kit(); if (f) f(K, col, t2); else K.ball(d.food ? 'leather' : 'cloth', .075, 0, .02, .02, { nz: .05, c: d.food ? '#a8432c' : '#a08050' }); return K.geo(); }), m = new THREE.Mesh(geo, MAT); m.castShadow = true; m.frustumCulled = false; const left = d.tool === 'bow' && !u.torch; (left ? u.off : u.hand).add(m);
   if (d.tool === 'torch') { u.hand.add(flame(.42, .30), lights.mk('#ff9440', 11, .75)); }
-  if (d.gear && x.q >= 1) { const at = { sword: [.045, .5, .66], spear: [.05, 1.42, .2], bow: [.02, .1, .1], staff: [.09, 1.38, .1] }[d.tool]; if (at) { const gl = new THREE.Mesh(new THREE.CylinderGeometry(at[0], at[0], at[2], 8, 1, true), new THREE.MeshBasicMaterial({ color: QCOL[x.q], transparent: true, opacity: [0, .12, .25, .45][x.q], blending: THREE.AdditiveBlending, depthWrite: false })); gl.position.y = at[1]; gl.layers.set(1); (left ? u.off : u.hand).add(gl); if (x.q >= 2) { G0.addFx(u, left ? u.off : u.hand, x.st, x.q, { cy: at[1], r: .16, h: .5, mul: .7 }); u.fx[u.fx.length - 1].pts.layers.set(1); } } }
+  if (d.gear && x.q >= 1) { const en = weaponEnchant(d.tool, x.st, x.q, geo), to = left ? u.off : u.hand; if (en) { to.add(en); if (x.q >= 2) to.add(lights.mk(enchantColor(x.st), x.q >= 3 ? 7 : 3.5, { sword: .55, spear: 1.35, bow: .1, staff: 1.38 }[d.tool])); } }
 }
 const ATK = { axe: 'chop', pickaxe: 'mine', hammer: 'hammer', hoe: 'chop', sword: 'sword', spear: 'spear', bow: 'bow', staff: 'cast', rod: 'chop' }, camV = v3();
 export function animateCharacter(g, dt, speed, mode) { // mode 0 idle 1 walk 2 run 3 sneak 4 swim

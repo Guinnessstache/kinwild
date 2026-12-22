@@ -1,5 +1,5 @@
 // HUD and panels (bag, crafting, building, clan, map, help). Pure DOM, driven by the shared state S.
-import { ITEMS, RECIPES, STRUCTS, SKILLS, QUESTS, STATION_NAMES, QUAL, STAT_N, CLASSES, ABIL_CD, SET_BONUS, UPGRADE, xpNeed, MAX_LVL, calcStats, combatLevel, gearSt, } from '/shared/data.js';
+import { ENCH, enchOf, ITEMS, RECIPES, STRUCTS, SKILLS, QUESTS, STATION_NAMES, QUAL, STAT_N, CLASSES, ABIL_CD, SET_BONUS, UPGRADE, xpNeed, MAX_LVL, calcStats, combatLevel, gearSt, } from '/shared/data.js';
 import { li, pic, plain } from './icons.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,11 +23,12 @@ export function createUI(S, act) {
   const EMPTY = { head: 'crown', chest: 'shirt', legs: 'footprints', offhand: 'flame', bag: 'backpack' };
   const slot = (it, c, s, cls = '', label = '') => {
     const d = it && ITEMS[it.id], q = d && (it.q || d.gear) ? QUAL[it.q || 0][1] : '', wear = it?.d != null ? Math.min(100, Math.round(100 * it.d / d.dur)) : null;
-    return `<div class="slot ${cls} ${d ? 'has' : ''} ${it?.q ? 'q' : ''} ${pick && pick.c === c && pick.s === s ? 'pick' : ''}" ${d ? 'draggable="true"' : ''} data-c="${c}" data-s="${s}" ${q ? `style="--q:${q}"` : ''} ${d ? `data-tip="${esc(tipOf(it))}"` : c === 2 ? `data-tip="${EMPTY_N[s]}"` : ''}>${label ? `<em>${label}</em>` : ''}${d ? `<span class="ic">${d.i}</span>${it.n > 1 ? `<b>${it.n}</b>` : ''}${wear != null ? `<i class="${wear < 25 ? 'lo' : ''}" style="--d:${wear}%"></i>` : ''}${d.tr === 2 ? '<u>II</u>' : ''}` : c === 2 ? li(EMPTY[s]) : ''}</div>`;
+    return `<div class="slot ${cls} ${d ? 'has' : ''} ${it?.q ? 'q' : ''} ${pick && pick.c === c && pick.s === s ? 'pick' : ''}" ${d ? 'draggable="true"' : ''} data-c="${c}" data-s="${s}" ${q ? `style="--q:${q}"` : ''} ${d ? `data-tip="${esc(tipOf(it))}"` : c === 2 ? `data-tip="${EMPTY_N[s]}"` : ''}>${label ? `<em>${label}</em>` : ''}${d ? `<span class="ic">${d.i}</span>${it.n > 1 ? `<b>${it.n}</b>` : ''}${wear != null ? `<i class="${wear < 25 ? 'lo' : ''}" style="--d:${wear}%"></i>` : ''}${d.tr === 2 ? '<u>II</u>' : ''}${enchOf(it) ? `<span class="en" style="color:${ENCH[enchOf(it)][1]}">${li(ENCH[enchOf(it)][2])}</span>` : ''}` : c === 2 ? li(EMPTY[s]) : ''}</div>`;
   };
   const EMPTY_N = { head: 'Nothing on your head', chest: 'No chest armor', legs: 'No leg armor', offhand: 'Off hand: a torch fits here', bag: 'No bag. Wear one for more slots' };
+  const enchLine = it => { const e = ENCH[enchOf(it)]; return e ? `<span class="enl" style="color:${e[1]}">${li(e[2])}${e[0]} enchant</span>` : ''; };
   const nameOf = it => (it.q ? QUAL[it.q][0] + ' ' : '') + ITEMS[it.id].n;
-  const tipOf = it => { const d = ITEMS[it.id]; return `<b ${it.q ? `style="color:${QUAL[it.q][1]}"` : ''}>${esc(nameOf(it))}</b>${describe(d, it)}${it.d != null && d.dur ? `<small>${d.tool === 'water' ? `${it.d} of ${d.dur} drinks left` : `Durability ${it.d} of ${d.dur}`}</small>` : ''}`; };
+  const tipOf = it => { const d = ITEMS[it.id]; return `<b ${it.q ? `style="color:${QUAL[it.q][1]}"` : ''}>${esc(nameOf(it))}</b>${enchLine(it)}${describe(d, it)}${it.d != null && d.dur ? `<small>${d.tool === 'water' ? `${it.d} of ${d.dur} drinks left` : `Durability ${it.d} of ${d.dur}`}</small>` : ''}`; };
   const statLine = it => Object.entries(gearSt(it)).map(([k, v]) => `${STAT_N[k]} ${k === 'dmg' || k === 'hp' ? v : (k === 'arm' ? v + '%' : '+' + v + '%')}`).join(', ');
   const buffLine = b => Object.entries(b.st).map(([k, v]) => `+${v}${k === 'hp' ? '' : '%'} ${STAT_N[k]}`).join(', ') + ` for ${Math.round(b.t / 60)} min`;
   const describe = (d, it) => d.pot ? `Potion: refills ${d.pot.mp ? `${d.pot.mp} mana` : `${d.pot.en} energy`} straight away (one potion every 8 s). Right-click or use it from the action bar` : d.food ? `Restores ${[`${d.food.h} food`, d.food.t && `${d.food.t} water`, d.food.hp && `${d.food.hp} health`].filter(Boolean).join(', ')}${d.buff ? `. Then ${buffLine(d.buff)}` : ''}` : d.heal ? `Heals ${d.heal} health` : d.learn ? 'Use it to learn this recipe for good. Scrolls can be traded' : d.bag ? `Wear it for ${d.bag} more bag slots` :
@@ -70,7 +71,7 @@ export function createUI(S, act) {
   function sendChat() { const el = $('chatin'); let m = el.value.trim(), ch = 'all'; if (m.startsWith('/c ')) { ch = 'clan'; m = m.slice(3); } else if (m.startsWith('/p ')) { ch = 'party'; m = m.slice(3); } if (m) act.emit('chat', { ch, m }); el.value = ''; }
   $('hotbar').addEventListener('click', e => {
     const s = e.target.closest('.slot'); if (!s) return;
-    if (pick) { move(pick, { c: 0, s: +s.dataset.s }); pick = null; render(); } else act.select(+s.dataset.s);
+    act.select(+s.dataset.s);
   });
   // drag any item onto any slot: bag, chest, or the action bar at the bottom of the screen
   let drag = null;
@@ -95,10 +96,11 @@ export function createUI(S, act) {
   }
   const upCost = up => Object.entries(up).map(([k, n]) => `${ITEMS[k].i}${n}`).join(' ');
   const stackBtn = t => `<button class="small" data-act="stackNear">${li('arrow-down-to-line')}${t}</button>`;
+  const tidyBtn = () => `<button class="small" data-act="tidy" data-tip="<b>Tidy the whole house (Z)</b>Materials from your bag, chests and stations go to the station that uses them. The rest is sorted over your chests by type. Gear, tools, meals and potions stay in your bag">${li('boxes')}Tidy the house</button>`;
   function boxHead() {       // header for the open chest or station storage
     const c = S.chest, d = STRUCTS[c.t], up = d.store && UPGRADE[(c.tier || 1) + 1];
     return `<h3>${d.i}${c.t === 'chest' ? 'Chest' : `${d.n} storage, tier ${c.tier || 1}`} <small>${c.t === 'chest' ? 'Right-click moves an item across' : 'Things kept here are used when you craft nearby'}</small></h3>
-      <div class="row">${stackBtn('Stack matching items')}<button class="small" data-act="sort" data-c="1">${li('arrow-down-wide-narrow')}Sort</button>${up ? `<button class="small" data-act="upgrade" data-tip="Adds 5 storage slots and unlocks tier ${(c.tier || 1) + 1} recipes">${li('arrow-up')}Upgrade to tier ${(c.tier || 1) + 1}: ${upCost(up)}</button>` : ''}</div>
+      <div class="row">${stackBtn('Stack matching items')}<button class="small" data-act="sort" data-c="1">${li('arrow-down-wide-narrow')}Sort</button>${tidyBtn()}${up ? `<button class="small" data-act="upgrade" data-tip="Adds 5 storage slots and unlocks tier ${(c.tier || 1) + 1} recipes">${li('arrow-up')}Upgrade to tier ${(c.tier || 1) + 1}: ${upCost(up)}</button>` : ''}</div>
       <div class="grid eight">${c.inv.map((it, i) => slot(it, 1, i)).join('')}</div>`;
   }
   function bag() {
@@ -107,11 +109,11 @@ export function createUI(S, act) {
     return `<div class="cols"><div>
       ${S.chest ? boxHead() : ''}
       <h3>Bag <small>${S.me.inv.length - 8} slots${S.me.equip.bag ? '' : '. Craft a satchel for more'}</small></h3>
-      <div class="row"><button class="small" data-act="sort" data-c="0">${li('arrow-down-wide-narrow')}Sort</button>${S.chest ? '' : stackBtn('Stack into nearby chests')}</div>
+      <div class="row"><button class="small" data-act="sort" data-c="0">${li('arrow-down-wide-narrow')}Sort</button>${S.chest ? '' : stackBtn('Stack into nearby chests')}${tidyBtn()}</div>
       <div class="grid eight">${S.me.inv.slice(8).map((it, i) => slot(it, 0, i + 8)).join('')}</div>
       <h3>Action bar <small>Drag items here, or point at one and press 1 to 8</small></h3>
       <div class="grid eight">${S.me.inv.slice(0, 8).map((it, i) => slot(it, 0, i, 'hb', i + 1)).join('')}</div>
-      <div class="info">${d ? `${d.i}<div class="grow"><b ${sel.q ? `style="color:${QUAL[sel.q][1]}"` : ''}>${esc(nameOf(sel))}${sel.n > 1 ? ` ×${sel.n}` : ''}</b><small>${describe(d, sel)}</small></div>${usable ? `<button class="pri" data-act="use">${d.slot ? 'Wear' : d.learn ? 'Learn' : d.food ? 'Eat' : 'Use'}</button>` : ''}${pick.c === 2 ? '<button data-act="unequip">Take off</button>' : ''}${pick.c === 0 ? `<button class="danger" data-act="trash">${li('trash-2')}Throw away</button>` : ''}` : '<div class="grow"><small>Drag items between slots, or click one and then click where it should go. Shift-click jumps an item between bag and action bar. Right-click eats food or wears gear.</small></div>'}</div>
+      <div class="info">${d ? `${d.i}<div class="grow"><b ${sel.q ? `style="color:${QUAL[sel.q][1]}"` : ''}>${esc(nameOf(sel))}${sel.n > 1 ? ` ×${sel.n}` : ''}</b>${enchLine(sel)}<small>${describe(d, sel)}</small></div>${usable ? `<button class="pri" data-act="use">${d.slot ? 'Wear' : d.learn ? 'Learn' : d.food ? 'Eat' : 'Use'}</button>` : ''}${pick.c === 2 ? '<button data-act="unequip">Take off</button>' : ''}${pick.c === 0 ? `<button class="danger" data-act="trash">${li('trash-2')}Throw away</button>` : ''}` : '<div class="grow"><small>Click an item to see what it is and use it. Drag to move it. Shift-click jumps it between bag and action bar. Right-click eats food or wears gear.</small></div>'}</div>
     </div><div><h3>Wearing</h3><div class="eq">${[['head', 'Head'], ['chest', 'Chest'], ['legs', 'Legs'], ['offhand', 'Off hand'], ['bag', 'Bag']].map(([k, n]) => `<div>${slot(S.me.equip[k], 2, k)}<small>${n}</small></div>`).join('')}</div>${statBox()}
     <h3>Skills <small>Level up by doing</small></h3>${Object.entries(SKILLS).map(([k, v]) => { const s = S.me.skills[k], x = s.l >= MAX_LVL ? 100 : 100 * s.x / xpNeed(s.l); return `<div class="skill" data-tip="<b>${v.n}, level ${s.l}</b>${esc(v.d)}<small>${s.l >= MAX_LVL ? 'Highest level' : `${Math.floor(s.x)} of ${xpNeed(s.l)} XP to level ${s.l + 1}`}</small>">${v.i}<span>${v.n}</span><div class="meter"><i style="width:${x}%"></i></div><b>${s.l}</b></div>`; }).join('')}</div></div>`;
   }
@@ -120,7 +122,7 @@ export function createUI(S, act) {
   function craft() {
     const near = act.stations(), box = S.chest && S.chest.t !== 'chest' ? S.chest : null, bd = box && STRUCTS[box.t], up = box && UPGRADE[(box.tier || 1) + 1];
     let h = box ? `<h3>${bd.i}${bd.n} storage, tier ${box.tier || 1} <small>Right-click takes an item out</small></h3>
-      <div class="row"><button class="small" data-act="tab" data-t="bag">${li('backpack')}Open with my bag</button>${stackBtn('Stack matching items')}${up ? `<button class="small" data-act="upgrade">${li('arrow-up')}Upgrade to tier ${(box.tier || 1) + 1}: ${upCost(up)}</button>` : ''}</div>
+      <div class="row"><button class="small" data-act="tab" data-t="bag">${li('backpack')}Open with my bag</button>${stackBtn('Stack matching items')}${tidyBtn()}${up ? `<button class="small" data-act="upgrade">${li('arrow-up')}Upgrade to tier ${(box.tier || 1) + 1}: ${upCost(up)}</button>` : ''}</div>
       <div class="grid">${box.inv.map((it, i) => slot(it, 1, i)).join('')}</div>` : '';
     // At a station you see that station's recipes; anywhere else only the hand-made basics plus any station you are standing at.
     const at = box ? STRUCTS[box.t].station : null, all = Object.keys(STATION_NAMES);
@@ -210,7 +212,7 @@ export function createUI(S, act) {
   const help = () => `<div class="help">
     ${keys('Moving', [['W A S D', 'Move'], ['Shift', 'Run'], ['Space', 'Jump'], ['X', 'Sneak, animals notice you less'], ['Mouse', 'Look around. Click the game first'], ['V', 'First or third person'], ['F', 'Return home, every 30 minutes']])}
     ${keys('Doing things', [['Left_click', 'Use what you hold: swing, chop, mine, shoot, fish, eat, plant'], ['E', 'Pick up, open, drink, harvest, use stations'], ['1 – 8', 'Pick an action bar item, or use the wheel'], ['Tab', 'Target the nearest monster, again for the next'], ['Q', 'Class ability']])}
-    ${keys('Menus', [['I', 'Bag and skills'], ['C', 'Craft'], ['B', 'Build'], ['G', 'Clan'], ['P', 'Players, party, trade, voice'], ['M', 'Map'], ['Enter', 'Chat'], ['Esc', 'Settings']])}
+    ${keys('Menus', [['I', 'Bag and skills'], ['C', 'Craft'], ['B', 'Build'], ['G', 'Clan'], ['P', 'Players, party, trade, voice'], ['M', 'Map'], ['Enter', 'Chat'], ['Esc', 'Settings'], ['Z', 'Tidy all chests and stations in your house']])}
     ${keys('Building', [['B', 'Start or stop building'], ['1 – 6', 'Pick a type'], ['Wheel', 'Pick a piece, or Q and E'], ['Click', 'Place it where the dot points'], ['Right_click', 'Remove the piece outlined in red, half the materials back'], ['R', 'Turn'], ['F', 'Fly the camera around your house']])}
     ${para('Building tips', 'With the hammer in hand, clicking starts building and right-click takes apart the piece outlined in red.', 'Aim at the edge of a foundation, floor or roof piece to add the next one beside it. Aim at a wall to stack one on top. Roof ends close themselves.')}
     ${para('Getting started', 'Punch trees for sticks, grab loose stones and tall grass, then craft a Stone Axe. The Next step box walks you through everything.', 'Skills grow by doing the thing. Higher levels give bonus loot and unlock recipes and building pieces.')}
@@ -228,6 +230,7 @@ export function createUI(S, act) {
     return `<div class="menu"><div class="row" style="margin-bottom:22px"><button data-act="resume" class="pri">${li('play')}Back to game</button><button data-act="tab" data-t="help">${li('circle-help')}Controls and help</button><button class="danger" style="margin-left:auto" data-act="logout">${li('log-out')}Log out</button></div>
       <h3>Picture</h3>
       ${row('Graphics', seg('gfx', Object.entries(act.gfxNames), act.gfxMode()), 'Realistic needs a good graphics card')}
+      ${row('Show my own name', seg('opt', onoff, c.myName !== false, 'myName'))}
       ${row('Show frame rate', seg('opt', onoff, !!c.fps, 'fps'))}
       <h3 style="margin-top:26px">Sound</h3>
       ${row('Mute everything', seg('opt', onoff, !!c.mute, 'mute'))}
@@ -276,7 +279,8 @@ export function createUI(S, act) {
     if (s) { const { c, s: i } = ref(s), it = getIt(c, i);
       if (tab === 'trade') { if (c === 0 && it) act.emit('trade', { op: 'add', slot: i }); else if (c === 3 && it) act.emit('trade', { op: 'remove', i }); return; }
       if (e.shiftKey && it && c === 0 && !S.chest) { const j = i < 8 ? quickSlot(S.me.inv, it, 8, S.me.inv.length) : quickSlot(S.me.inv, it, 0, 8); if (j >= 0) act.emit('invMove', { f: [0, i], t: [0, j] }); else toast(i < 8 ? 'Your bag is full' : 'Your action bar is full', 'bad'); pick = null; return render(); }
-      if (!pick) { if (it) pick = { c, s: i }; } else if (pick.c === c && pick.s === i) pick = null; else { move(pick, { c, s: i }); pick = null; }
+      // a click only shows what the item is; dragging moves it. With a controller (no dragging) a second press moves the picked item
+      if (pick && !e.isTrusted && !(pick.c === c && pick.s === i)) { move(pick, { c, s: i }); pick = null; } else pick = it && !(pick && pick.c === c && pick.s === i) ? { c, s: i } : null;
       return render(); }
     const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; if (!['craft', 'use', 'unequip'].includes(b.dataset.act)) act.sound('ui_tick'); const d = b.dataset, cb = r => { clanMsg = r?.err || r?.msg || ''; render(); };
     switch (d.act) {
@@ -291,6 +295,7 @@ export function createUI(S, act) {
       case 'unequip': { const j = S.me.inv.findIndex(x => !x); if (j < 0) toast('Your bag is full', 'bad'); else move(pick, { c: 0, s: j }); pick = null; break; }
       case 'craft': act.emit('craft', { id: d.id, n: +d.n }, r => { if (r?.ok) { const st = RECIPES.find(q => q.id === d.id)?.station; act.sound({ anvil: 'anvil', campfire: 'potion', furnace: 'ignite', loom: 'bandage' }[st] || 'craft'); if (r.stock) S.stock = r.stock; render(); } }); break;
       case 'sort': act.emit('sort', { c: +d.c }); pick = null; break;
+      case 'tidy': act.emit('tidy', {}, r => { if (r?.ok) act.sound('chest'); enter('craft'); }); pick = null; break;
       case 'stackNear': act.emit('stackNear', {}, () => enter('craft')); break;
       case 'upgrade': act.emit('upgrade', {}, r => { if (r?.err) toast(r.err, 'bad'); enter('craft'); }); break;
       case 'recall': close(); act.recall(); break;

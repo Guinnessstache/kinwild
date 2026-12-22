@@ -5,6 +5,7 @@ import { heightAt, zoneAt, ZONES, SPAWN, HALF, SIZE } from '/shared/terrain.js';
 import { createUI } from './ui.js';
 import { li, plain } from './icons.js';
 import { createAudio } from './audio.js';
+import { enchantSetup, enchantTime } from './enchant.js';
 
 const $ = id => document.getElementById(id);
 // ---------- which graphics: 'low' Fast, 'high' Classic, 'hd' Realistic, 'ultra' Realistic Max ----------
@@ -33,7 +34,7 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .2,
 let world = null;
 const resize = () => { renderer.setSize(innerWidth, innerHeight, false); world?.resize?.(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
-world = G.createWorld(scene, renderer, camera);
+world = (enchantSetup(HD), G.createWorld(scene, renderer, camera));
 const cam = { yaw: 2.4, pitch: .38, dist: 7.5 };
 const ring = new THREE.Mesh(new THREE.TorusGeometry(1, .02, 6, 64), new THREE.MeshBasicMaterial({ color: '#fff7c2', transparent: true, opacity: .85, depthTest: false })); ring.rotation.x = Math.PI / 2; ring.visible = false; ring.renderOrder = 5; scene.add(ring);
 
@@ -46,7 +47,7 @@ function nodesNear(x, z, fn) { for (let i = -1; i <= 1; i++) for (let j = -1; j 
 // ---------- settings (kept in this browser) ----------
 const cfg = { fps: false, vol: 70, music: 50, mute: false, sens: 100, padSens: 100, invY: false, hints: 'auto', amb: 70 };
 try { Object.assign(cfg, JSON.parse(localStorage.kwCfg || '{}')); } catch { }
-function setOpt(k, v) { cfg[k] = v; try { localStorage.kwCfg = JSON.stringify(cfg); } catch { } audio.levels(); if (k === 'mute') sound('ui_tick'); }
+function setOpt(k, v) { cfg[k] = v; try { localStorage.kwCfg = JSON.stringify(cfg); } catch { } audio.levels(); if (k === 'mute') sound('ui_tick'); if (k === 'myName') me.char?.children.forEach(c => { if (c.userData.name) c.visible = v; }); }
 function setCfg(k, d) {
   if (k === 'mute' || k === 'invY' || k === 'fps') cfg[k] = !cfg[k];
   else if (k === 'hints') cfg.hints = { auto: 'kb', kb: 'pad', pad: 'auto' }[cfg.hints] || 'auto';
@@ -118,11 +119,11 @@ sock.on('disconnect', () => { if (S.me) { ui.toast('Connection lost — reconnec
 const me = { x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, yaw: 0, grounded: true, char: null, mode: 0, speed: 0, lastSwing: 0 };
 function addPlayer(p) {
   const old = S.players.get(p.id); if (old) scene.remove(old.char);
-  const char = G.makeCharacter(p.look, p.armor, p.eq); char.add(G.makeLabel((p.tag ? `[${p.tag}] ` : '') + p.name, p.col || '#ffffff'));
+  const char = G.makeCharacter(p.look, p.armor, p.eq); char.add(G.makeLabel(p.name, '#ffffff', p.tag, p.col));
   char.position.set(p.x, p.y, p.z); scene.add(char);
   S.players.set(p.id, { ...p, char, tx: p.x, ty: p.y, tz: p.z, tr: p.r || 0, a: 0, held: 0 });
 }
-function refreshMe(p) { const pos = me.char?.position.clone(); if (me.char) scene.remove(me.char); me.char = G.makeCharacter(p.look, p.armor, p.eq); me.char.add(G.makeLabel((p.tag ? `[${p.tag}] ` : '') + p.name, p.col || '#fff3c4')); if (pos) me.char.position.copy(pos); scene.add(me.char); S.pub = p; }
+function refreshMe(p) { const pos = me.char?.position.clone(); if (me.char) scene.remove(me.char); me.char = G.makeCharacter(p.look, p.armor, p.eq); const nm = G.makeLabel(p.name, '#ffffff', p.tag, p.col); nm.userData.name = true; nm.visible = cfg.myName !== false; me.char.add(nm); if (pos) me.char.position.copy(pos); scene.add(me.char); S.pub = p; }
 const ringGeo = new THREE.RingGeometry(.82, 1, 24); ringGeo.rotateX(-Math.PI / 2);
 const myLevel = () => combatLevel(S.me.skills);
 function addAnimal(a) {       // every monster stands on a ring coloured by its level next to yours
@@ -246,6 +247,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyX') { S.sneak = !S.sneak; ui.toast(S.sneak ? 'Sneaking…' : 'Standing up'); }
   if (e.code === 'KeyQ') ability();
   if (e.code === 'KeyF') recall();
+  if (e.code === 'KeyZ') emit('tidy', {}, r => { if (r?.ok) sound('chest'); });
   if (e.code === 'KeyK' && heldDef()?.tool === 'hammer') takeApart();
   if (e.code === 'KeyT') nextPiece();
 });
@@ -885,7 +887,7 @@ function frame() {
   } else { cam.yaw += dt * .04; focus = new THREE.Vector3(SPAWN.x, heightAt(SPAWN.x, SPAWN.z), SPAWN.z); cam.dist = 26; }
   if (S.me) cam.dist = 7.5;
   updateCamera(dt, focus); audio.update(dt);
-  world.update(S.time, time, focus, camera);
+  enchantTime(time); world.update(S.time, time, focus, camera);
   if (HD) world.render(camera); else renderer.render(scene, camera);
 }
 frame();

@@ -115,6 +115,9 @@ export function domStat(it) {
   for (const k in it.st || {}) { if (k === 'dmg' || (d.base && k in d.base)) continue; const v = it.st[k] / (STAT_STEP[k] || 1); if (v > bv) { bv = v; best = k; } }
   return best || (d.mat ? { cloth: 'mend', leather: 'pow', plate: 'hp' }[d.mat] : d.tool === 'staff' ? 'mend' : 'pow');
 }
+// Bonus stats show as elements on weapons and armour: [name, colour, icon]. Drawn in public/js/enchant.js.
+export const ENCH = { pow: ['Flame', '#ff9145', 'flame'], mreg: ['Frost', '#93dcff', 'snowflake'], ereg: ['Storm', '#c6abff', 'zap'], mend: ['Nature', '#93e27c', 'leaf'], hp: ['Blood', '#ff6a6f', 'droplet'], arm: ['Light', '#ffe2a0', 'sun'] };
+export const enchOf = it => it?.q && ITEMS[it.id]?.gear ? domStat(it) : '';
 export const gearKey = it => !it ? 0 : ITEMS[it.id]?.gear ? `${it.id}:${it.q || 0}:${domStat(it)}` : it.id;
 export const SET_BONUS = { plate: ['hp', 30, 'Plate set: +30 Health'], leather: ['pow', 10, 'Leather set: +10% Power'], cloth: ['mend', 15, 'Cloth set: +15% Healing'] };
 export const combatLevel = sk => Math.max(sk.melee?.l || 1, sk.archery?.l || 1, sk.defense?.l || 1, sk.healing?.l || 1);
@@ -220,6 +223,11 @@ export const RECIPES = [
 // every learnable recipe has a scroll item that monsters can drop
 export const SCROLLS = [];
 for (const r of RECIPES) if (r.learn) { ITEMS['r_' + r.id] = { n: 'Recipe: ' + ITEMS[r.out].n, i: '📜', learn: r.id }; SCROLLS.push('r_' + r.id); }
+// Tidying a house: which station a material belongs in. Anything else goes to the chests, one kind of thing per chest where possible.
+export const HOME = { iron_ore: 'furnace', coal: 'furnace', clay: 'furnace', iron_bar: 'anvil', steel_bar: 'anvil', nails: 'anvil', fang: 'anvil', flax: 'loom', cloth: 'loom', spider_silk: 'loom',
+  hide: 'workbench', thick_hide: 'workbench', leather: 'workbench', rope: 'workbench', stick: 'workbench', flint: 'workbench', feather: 'workbench', bone: 'workbench', fiber: 'workbench',
+  raw_meat: 'campfire', raw_fish: 'campfire', berries: 'campfire', mushroom: 'campfire', wheat: 'campfire', carrot: 'campfire', potato: 'campfire', pumpkin: 'campfire', corn: 'campfire' };
+export const kindOf = id => { const d = ITEMS[id]; return ['wood', 'stone', 'plank', 'brick'].includes(id) ? 'building' : d.gear || d.slot ? 'gear' : d.tool || id === 'arrow' ? 'tools' : d.seed ? 'seeds' : d.learn ? 'scrolls' : d.pot || d.heal ? 'potions' : d.food ? 'food' : 'materials'; };
 export const STATION_NAMES = { workbench: 'Workbench', campfire: 'Campfire', furnace: 'Furnace', anvil: 'Anvil', loom: 'Loom' };
 
 // kind: place = free-standing, foundation/wall/floor/roof/stairs = snaps to the 4m building grid.

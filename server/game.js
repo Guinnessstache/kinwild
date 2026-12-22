@@ -71,7 +71,7 @@ export class Game {
     on('craft', this.onCraft); on('place', this.onPlace); on('demolish', this.onDemolish); on('fish', this.onFish);
     on('chat', this.onChat); on('clan', this.onClan); on('closeChest', p => { p.chest = null; });
     on('ability', this.onAbility); on('heal', this.onHeal); on('recall', this.onRecall); on('perm', this.onPerm); on('party', this.onParty); on('who', this.onWho);
-    on('trade', this.onTrade); on('voice', this.onVoice); on('rtc', this.onRtc); on('stock', this.onStock); on('sort', this.onSort); on('stackNear', this.onStackNear); on('upgrade', this.onUpgrade);
+    on('trade', this.onTrade); on('voice', this.onVoice); on('rtc', this.onRtc); on('stock', this.onStock); on('sort', this.onSort); on('stackNear', this.onStackNear); on('tidy', this.onTidy); on('upgrade', this.onUpgrade);
     socket.on('disconnect', () => { if (p && this.players.get(p.id) === p) { this.endTrade(p, `${p.name} left`); this.leaveParty(p); if (p.voice) this.io.to('game').emit('voice', { id: p.id, on: false }); this.players.delete(p.id); this.savePlayer(p).catch(() => { }); this.io.to('game').emit('p-', p.id); this.sys(`${p.name} left`); this.refreshClan(p.clan); } });
   }
 

@@ -170,7 +170,7 @@ export class Game {
       if (q.give) for (const k in q.give) this.give(p, k, q.give[k]);
     }
   }
-  fx(k, x, y, z, extra = {}) { this.io.to('game').volatile.emit('fx', { k, x: r2(x), y: r2(y), z: r2(z), ...extra }); }
+  fx(k, x, y, z, extra = {}) { this.io.to('game').emit('fx', { k, x: r2(x), y: r2(y), z: r2(z), ...extra }); }      // not volatile: it is sent together with the items you gain, and a second volatile message in the same instant gets dropped
 
   // ---------- movement & vitals ----------
   onMove(p, d) {

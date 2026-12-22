@@ -13,7 +13,7 @@ export function createUI(S, act) {
   const ref = el => ({ c: +el.dataset.c, s: el.dataset.c === '2' ? el.dataset.s : +el.dataset.s });
   const getIt = (c, s2) => c === 2 ? S.me.equip[s2] : c === 1 ? S.chest?.inv[s2] : c === 3 ? S.trade?.mine[s2] : c === 4 ? S.trade?.theirs[s2] : S.me.inv[s2];
   const stk = it => it.d == null && !it.st && !ITEMS[it.id].slot;
-  function move(f, t) {
+  function move(f, t) { act.sound(t.c === 2 || f.c === 2 ? 'equip' : 'ui_move');
     if (f.c === t.c && f.s === t.s) return;
     if (f.c === 2 && t.c === 0) act.emit('invMove', { f: [2, f.s], t: [0, t.s] });        // take off
     else if (t.c === 2 && f.c === 0) act.emit('useItem', { slot: f.s });                    // put on
@@ -50,7 +50,7 @@ export function createUI(S, act) {
     const q = QUESTS[S.me.quest];
     $('quest').innerHTML = q ? `<b>Next step <em style="font-style:normal">${S.me.quest + 1} / ${QUESTS.length}</em></b>${esc(q.t)}${q.have ? ` <span>${Math.min(count(q.have[0]), q.have[1])}/${q.have[1]}</span>` : ''}<hr style="--q:${100 * S.me.quest / QUESTS.length}%">` : '';          // tutorial finished: the box goes away
   }
-  function toast(m, k = '', icon) {
+  function toast(m, k = '', icon) { if (k === 'bad') act.sound('ui_bad', { gap: 400 });
     const d = document.createElement('div'); d.className = 'toast ' + k; d.innerHTML = li(icon || { good: 'check', bad: 'triangle-alert', big: 'star' }[k] || 'info') + '<span></span>'; d.lastChild.textContent = plain(m); $('toasts').appendChild(d);
     while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
     setTimeout(() => d.remove(), k === 'big' ? 4500 : 3200);
@@ -232,6 +232,7 @@ export function createUI(S, act) {
       <h3 style="margin-top:26px">Sound</h3>
       ${row('Mute everything', seg('opt', onoff, !!c.mute, 'mute'))}
       ${row('Music', step('music', c.music ? c.music + '%' : 'Off', c.music))}
+      ${row('Nature sounds', step('amb', (c.amb ?? 70) ? (c.amb ?? 70) + '%' : 'Off', c.amb ?? 70), 'Wind, water, birds, fire')}
       ${row('Sound effects', step('vol', c.vol ? c.vol + '%' : 'Off', c.vol))}
       ${row('Voice chat', `<button class="small" data-act="voice">${li(act.voiceOn() ? 'volume-2' : 'volume-x')}${act.voiceOn() ? 'Turn off' : 'Turn on'}</button>`, 'Talk to players near you')}
       ${row('Microphone', `<button class="small" data-act="mic">${li('mic')}${esc(act.micName())}</button>`, 'Click for the next one')}
@@ -259,15 +260,15 @@ export function createUI(S, act) {
     if (t === 'who') act.emit('who', {}, r => { const sig = JSON.stringify(r?.list); if (sig === whoSig) return; whoSig = sig; S.who = r?.list || []; if (tab === 'who') render(); });
   }
   setInterval(() => { if (tab === 'who' && document.activeElement?.tagName !== 'INPUT') enter('who'); }, 3000);
-  function open(t) { if (tab === t) return close(); tab = t; pick = null; clanMsg = ''; $('panel').hidden = false; document.exitPointerLock?.(); enter(t); render(); $('pbody').scrollTop = 0; }
-  function close() { if (!tab) return; hideTip(); if (tab === 'trade' && S.trade) act.emit('trade', { op: 'cancel' }); tab = null; pick = null; $('panel').hidden = true; if (S.chest) { S.chest = null; act.emit('closeChest'); } act.lock(); }
+  function open(t) { if (tab === t) return close(); tab = t; pick = null; clanMsg = ''; $('panel').hidden = false; act.sound(t === 'map' ? 'ui_map' : 'ui_open'); document.exitPointerLock?.(); enter(t); render(); $('pbody').scrollTop = 0; }
+  function close() { if (!tab) return; act.sound('ui_close'); hideTip(); if (tab === 'trade' && S.trade) act.emit('trade', { op: 'cancel' }); tab = null; pick = null; $('panel').hidden = true; if (S.chest) { S.chest = null; act.emit('closeChest'); } act.lock(); }
   $('pclose').onclick = close;
-  $('tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t && t !== tab) { tab = t; pick = null; enter(t); render(); $('pbody').scrollTop = 0; } });
+  $('tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t && t !== tab) { act.sound(t === 'map' ? 'ui_map' : 'ui_tick'); tab = t; pick = null; enter(t); render(); $('pbody').scrollTop = 0; } });
   $('pbody').addEventListener('contextmenu', e => {
     e.preventDefault(); const s = e.target.closest('.slot'); if (!s) return; const { c, s: i } = ref(s), it = getIt(c, i); if (!it || c > 2 || tab === 'trade') return;
     if (c === 2) { const j = S.me.inv.findIndex(x => !x); if (j < 0) toast('Your bag is full', 'bad'); else move({ c, s: i }, { c: 0, s: j }); }
     else if (S.chest) { const dest = c ? S.me.inv : S.chest.inv; let j = dest.findIndex(x => x && x.id === it.id && stk(x) && stk(it) && x.n < 99); if (j < 0) j = dest.findIndex(x => !x); if (j >= 0) act.emit('invMove', { f: [c, i], t: [c ? 0 : 1, j] }); }
-    else act.emit('useItem', { slot: i });
+    else act.emit('useItem', { slot: i }, r => { if (r?.ok) act.sound(act.useSound(ITEMS[it.id])); });
     pick = null;
   });
   $('pbody').addEventListener('click', e => {
@@ -277,7 +278,7 @@ export function createUI(S, act) {
       if (e.shiftKey && it && c === 0 && !S.chest) { const j = i < 8 ? quickSlot(S.me.inv, it, 8, S.me.inv.length) : quickSlot(S.me.inv, it, 0, 8); if (j >= 0) act.emit('invMove', { f: [0, i], t: [0, j] }); else toast(i < 8 ? 'Your bag is full' : 'Your action bar is full', 'bad'); pick = null; return render(); }
       if (!pick) { if (it) pick = { c, s: i }; } else if (pick.c === c && pick.s === i) pick = null; else { move(pick, { c, s: i }); pick = null; }
       return render(); }
-    const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const d = b.dataset, cb = r => { clanMsg = r?.err || r?.msg || ''; render(); };
+    const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; if (!['craft', 'use', 'unequip'].includes(b.dataset.act)) act.sound('ui_tick'); const d = b.dataset, cb = r => { clanMsg = r?.err || r?.msg || ''; render(); };
     switch (d.act) {
       case 'gfx': if (d.v !== act.gfxMode()) act.setGfx(d.v); render(); break;
       case 'opt': act.setOpt(d.k, d.v === 'true' ? true : d.v === 'false' ? false : d.v); render(); break;
@@ -285,10 +286,10 @@ export function createUI(S, act) {
       case 'cfg': act.setCfg(d.k, +d.d || 0); render(); break;
       case 'tab': tab = d.t; render(); $('pbody').scrollTop = 0; break;
       case 'logout': act.logout(); break;
-      case 'use': act.emit('useItem', { slot: pick.s }); pick = null; break;
+      case 'use': { const di = ITEMS[S.me.inv[pick.s]?.id]; act.emit('useItem', { slot: pick.s }, r => { if (r?.ok) act.sound(act.useSound(di)); }); } pick = null; break;
       case 'trash': act.emit('trash', { slot: pick.s }); pick = null; break;
       case 'unequip': { const j = S.me.inv.findIndex(x => !x); if (j < 0) toast('Your bag is full', 'bad'); else move(pick, { c: 0, s: j }); pick = null; break; }
-      case 'craft': act.emit('craft', { id: d.id, n: +d.n }, r => { if (r?.ok) { act.sound('craft'); if (r.stock) S.stock = r.stock; render(); } }); break;
+      case 'craft': act.emit('craft', { id: d.id, n: +d.n }, r => { if (r?.ok) { const st = RECIPES.find(q => q.id === d.id)?.station; act.sound({ anvil: 'anvil', campfire: 'potion', furnace: 'ignite', loom: 'bandage' }[st] || 'craft'); if (r.stock) S.stock = r.stock; render(); } }); break;
       case 'sort': act.emit('sort', { c: +d.c }); pick = null; break;
       case 'stackNear': act.emit('stackNear', {}, () => enter('craft')); break;
       case 'upgrade': act.emit('upgrade', {}, r => { if (r?.err) toast(r.err, 'bad'); enter('craft'); }); break;

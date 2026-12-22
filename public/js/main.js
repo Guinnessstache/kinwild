@@ -4,6 +4,7 @@ import { ITEMS, NODES, STRUCTS, ANIMALS, SKILLS, CLASSES, ABIL_CD, QUAL, conColo
 import { heightAt, zoneAt, ZONES, SPAWN, HALF, SIZE } from '/shared/terrain.js';
 import { createUI } from './ui.js';
 import { li, plain } from './icons.js';
+import { createAudio } from './audio.js';
 
 const $ = id => document.getElementById(id);
 // ---------- which graphics: 'low' Fast, 'high' Classic, 'hd' Realistic, 'ultra' Realistic Max ----------
@@ -43,77 +44,32 @@ function nodesNear(x, z, fn) { for (let i = -1; i <= 1; i++) for (let j = -1; j 
 
 // ---------- audio (tiny synth, no files) ----------
 // ---------- settings (kept in this browser) ----------
-const cfg = { fps: false, vol: 70, music: 50, mute: false, sens: 100, padSens: 100, invY: false, hints: 'auto' };
+const cfg = { fps: false, vol: 70, music: 50, mute: false, sens: 100, padSens: 100, invY: false, hints: 'auto', amb: 70 };
 try { Object.assign(cfg, JSON.parse(localStorage.kwCfg || '{}')); } catch { }
-function setOpt(k, v) { cfg[k] = v; try { localStorage.kwCfg = JSON.stringify(cfg); } catch { } if (k === 'mute') sound('pick'); music.vol(); }
+function setOpt(k, v) { cfg[k] = v; try { localStorage.kwCfg = JSON.stringify(cfg); } catch { } audio.levels(); if (k === 'mute') sound('ui_tick'); }
 function setCfg(k, d) {
   if (k === 'mute' || k === 'invY' || k === 'fps') cfg[k] = !cfg[k];
   else if (k === 'hints') cfg.hints = { auto: 'kb', kb: 'pad', pad: 'auto' }[cfg.hints] || 'auto';
-  else if (k === 'vol' || k === 'music') { cfg[k] = Math.max(0, Math.min(100, cfg[k] + d * 10)); cfg.mute = false; }
+  else if (k === 'vol' || k === 'music' || k === 'amb') { cfg[k] = Math.max(0, Math.min(100, cfg[k] + d * 10)); cfg.mute = false; }
   else cfg[k] = Math.max(20, Math.min(300, cfg[k] + d * 20));
   try { localStorage.kwCfg = JSON.stringify(cfg); } catch { }
-  if (k === 'vol' || k === 'mute') sound('pick');
-  music.vol();
+  audio.levels(); if (k === 'vol') sound('chop');
 }
 const padUI = () => cfg.hints === 'pad' || (cfg.hints === 'auto' && !!S.pad);     // show controller button names?
 function logout() { try { localStorage.removeItem('kwToken'); } catch { } sock.disconnect(); location.href = location.pathname; }
 
-let ac; function beep(f, d = .08, type = 'triangle', v = .06, slide = 0) { v *= cfg.mute ? 0 : cfg.vol / 70; if (v <= 0) return; try { ac ||= new AudioContext(); const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), ac.currentTime + d); g.gain.value = v; g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + d); } catch { } }
-// ---------- music: a small generated folk tune (no audio files) ----------
-// Plucked melody over bass, arpeggio and a soft pad. Phrases go A A B A, then a short rest; calmer and slower at night.
-const music = (() => {
-  let out, wet, next = 0, step = 0, started = false, phrases = null, loops = 0, night = false, last = 76;
-  const PENT = [0, 2, 4, 7, 9], hz = m => 440 * Math.pow(2, (m - 69) / 12), R = () => Math.random();
-  const PROG = { day: [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]], night: [[57, 60, 64], [53, 57, 60], [60, 64, 67], [52, 55, 59]] };
-  const RHY = [[0, 2, 4, 6], [0, 3, 4, 6], [0, 2, 3, 4, 6], [0, 4, 6], [0, 2, 4, 5, 6], [0, 4]];
-  const scale = []; for (let o = 5; o <= 7; o++) for (const p of PENT) scale.push(o * 12 + p);      // C major pentatonic, C4..A6
-  function phrase(prog, calm) {      // 4 bars of 8 eighth-notes; returns [stepIndex, midiNote] pairs
-    const notes = [];
-    for (let bar = 0; bar < 4; bar++) {
-      const c = prog[bar], rh = bar === 3 ? (calm ? [0] : [0, 2, 4]) : RHY[Math.floor(R() * (calm ? RHY.length : 5))];
-      for (const st of rh) {
-        let n;
-        if (st === 0) { const tones = c.map(x => x + 12).concat(c[0] + 24).filter(x => x >= 67 && x <= 84); n = tones.sort((a, b) => Math.abs(a - last) - Math.abs(b - last))[R() < .7 ? 0 : 1] ?? tones[0]; }
-        else { let i = scale.reduce((bi, x, k) => Math.abs(x - last) < Math.abs(scale[bi] - last) ? k : bi, 0); i += (R() < .5 ? 1 : -1) * (R() < .8 ? 1 : 2); n = scale[Math.max(3, Math.min(10, i))]; }
-        last = n; notes.push([bar * 8 + st, n]);
-      }
-    }
-    return notes;
-  }
-  function compose() { night = S.time < .22 || S.time > .79; const pr = PROG[night ? 'night' : 'day']; const A = phrases && loops % 3 ? phrases[0] : phrase(pr, night), B = phrase([pr[2], pr[3], pr[1], pr[3]], night); phrases = [A, A, B, A]; phrases.prog = [pr, pr, [pr[2], pr[3], pr[1], pr[3]], pr]; loops++; }
-  function tone(t, m, v, dur, type = 'triangle', att = .012) { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = hz(m); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + att); g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.connect(g); g.connect(out); g.connect(wet); o.start(t); o.stop(t + dur + .05); }
-  function schedule(t) {
-    const LEN = 4 * 32 + 16, s = step % LEN, rest = s >= 128;       // 16 bars of tune, then 2 quiet bars
-    if (s === 0) compose();
-    const ph = Math.min(3, Math.floor(s / 32)), ps = s % 32, bar = Math.floor(ps / 8) % 4, b8 = ps % 8, c = phrases.prog[ph][bar], soft = night ? .7 : 1;
-    if (b8 === 0) for (const m of c) tone(t, m, .016 * soft, 60 / (night ? 70 : 90) * 4.2, 'sine', .7);           // pad
-    if (b8 === 0 || b8 === 4) tone(t, c[0] - 12, .075 * soft, 1.1, 'sine');                                         // bass
-    if (!rest && (b8 === 2 || b8 === 6)) tone(t + .004, c[b8 === 2 ? 1 : 2], .028 * soft, .7);                    // arpeggio
-    if (!rest) for (const [st, n] of phrases[ph]) if (st === ps) { const v = (b8 === 0 ? .085 : .06) * soft * (.85 + R() * .3), h = t + R() * .012; tone(h, n, v, 1.0); tone(h, n + 12, v * .22, .5, 'sine'); }
-    step++;
-  }
-  function tick() {
-    if (!started || !ac || ac.state !== 'running') return;
-    if (next < ac.currentTime) next = ac.currentTime + .06;
-    while (next < ac.currentTime + .5) { schedule(next); next += 60 / (night ? 70 : 90) / 2; }
-  }
-  function vol() { if (out) out.gain.value = cfg.mute ? 0 : cfg.music / 100; }
-  function start() {
-    try {
-      ac ||= new AudioContext(); if (ac.state === 'suspended') ac.resume();
-      if (started) return; started = true;
-      out = ac.createGain(); wet = ac.createGain(); wet.gain.value = .3; vol();
-      const dl = ac.createDelay(1), fb = ac.createGain(), lp = ac.createBiquadFilter(), mix = ac.createGain();         // soft echo for a cosy room sound
-      dl.delayTime.value = .31; fb.gain.value = .32; lp.type = 'lowpass'; lp.frequency.value = 1800;
-      wet.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(mix); mix.connect(out); out.connect(ac.destination);
-      setInterval(tick, 100);
-    } catch { }
-  }
-  return { start, vol, get info() { return { started, step, night, state: ac?.state, first: phrases?.[0]?.slice(0, 12) }; } };
-})();
-for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (S.me) music.start(); }, true);
-
-const sound = k => ({ chop: () => beep(140, .09, 'square', .05, -60), pick: () => beep(620, .07, 'sine', .06, 300), craft: () => { beep(520, .08); setTimeout(() => beep(780, .1), 80); }, lvl: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, .16, 'triangle', .08), i * 110)), hurt: () => beep(180, .2, 'sawtooth', .07, -100), eat: () => beep(300, .1, 'sine', .06, 120), place: () => beep(200, .1, 'square', .05, 80), bow: () => beep(700, .12, 'sine', .05, -500) }[k]?.());
+// ---------- sound (see audio.js) ----------
+// what is underfoot: a floor's own material, else the ground
+function surfaceAt(x, y, z) {
+  for (const q of col.surf) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && Math.abs((q.stairs ? y : q.top) - y) < .35) return q.m || 'wood';
+  const h = heightAt(x, z); if (h < -.12) return 'water'; if (h < 1.3) return 'sand'; if (h > 24 || zoneAt(x, z).th === 'frost') return 'snow'; return h > 14 ? 'stone' : 'grass';
+}
+const audio = createAudio({ S, cam, cfg, heightAt, surfaceAt, waterAt: (x, z) => heightAt(x, z) < -.2, indoors: () => col.ceil.some(c => c.y > me.y + 1 && c.y < me.y + 9 && me.x > c.x0 && me.x < c.x1 && me.z > c.z0 && me.z < c.z1), get me() { return me; } });
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => audio.init(), true);        // browsers only allow sound after the first click or key
+const sound = (k, o) => audio.play(k, o), at = p => ({ at: [p.x, p.y + .8, p.z] });
+const stoneish = t => t.startsWith('stone') || t === 'furnace' || t === 'well';
+// using something from your bag or bar
+const useSound = d => d && (d.pot ? 'potion' : d.heal ? 'bandage' : d.tool === 'water' ? 'drink' : d.slot ? 'equip' : d.learn ? 'ui_map' : d.food ? (d.n.includes('Juice') || d.n.includes('Soup') ? 'drink' : 'eat') : 'ui_tick');
 
 // ---------- graphics quality ----------
 let sunLight = null; scene.traverse(o => { if (o.isDirectionalLight) sunLight = o; });
@@ -130,7 +86,7 @@ function fpsReadout(dt) { const e = $('fps'); if (e.hidden === !!cfg.fps) e.hidd
 function fpsWatch(dt) { fpsReadout(dt); if (HD) { world.perf(dt); if (world.failed === true) { world.failed = 'handled'; ui.toast('This graphics card has trouble with Realistic graphics. Switching to Classic'); setTimeout(() => setGfx('high'), 1800); } if (S.me && !localStorage.kwGfx && world.slow > 6) { ui.toast('Switching to Classic graphics for a smoother game (change it in the menu: Esc)'); world.slow = -99; setTimeout(() => setGfx('high'), 1500); } return; } if (!S.me || localStorage.kwGfx || fpsT < 0) return; fpsN++; fpsT += dt; if (fpsT > 6) { if (fpsN / fpsT < 26 && !navigator.webdriver) { gfxMode = localStorage.kwGfx = 'low'; applyGfx(); ui.toast('Switched to fast graphics for a smoother game (change it in the menu: Esc)'); } fpsT = -1; } }
 
 // ---------- UI ----------
-const act = { emit, sound, select, startBuild, stations, drawMap, toggleGfx, gfxNames: GFX_NAMES, gfxMode: () => gfxMode, setGfx, cfg, setCfg, setOpt, logout, lock, padUI, recall, voiceToggle, voiceOn: () => voice.on, nextMic, micName: () => micName(), refreshMics: () => refreshMics() };
+const act = { emit, sound, useSound, select, startBuild, stations, drawMap, toggleGfx, gfxNames: GFX_NAMES, gfxMode: () => gfxMode, setGfx, cfg, setCfg, setOpt, logout, lock, padUI, recall, voiceToggle, voiceOn: () => voice.on, nextMic, micName: () => micName(), refreshMics: () => refreshMics() };
 const ui = createUI(S, act);
 
 // ---------- login ----------
@@ -187,7 +143,7 @@ function rebuildCol() {
   col.surf = []; col.walls = []; col.circ = []; col.ceil = [];
   for (const s of S.structs.values()) {
     const d = STRUCTS[s.t];
-    if (d.kind === 'foundation' || d.kind === 'floor') col.surf.push({ x0: s.x - 2, x1: s.x + 2, z0: s.z - 2, z1: s.z + 2, top: s.y, solid: d.kind === 'foundation' });
+    if (d.kind === 'foundation' || d.kind === 'floor') col.surf.push({ x0: s.x - 2, x1: s.x + 2, z0: s.z - 2, z1: s.z + 2, top: s.y, solid: d.kind === 'foundation', m: s.t.startsWith('stone') ? 'stone' : 'wood' });
     if (d.kind === 'floor' || d.kind === 'roof' || d.kind === 'slope') col.ceil.push({ x0: s.x - 2.3, x1: s.x + 2.3, z0: s.z - 2.3, z1: s.z + 2.3, y: s.y });
     if (d.kind === 'stairs') col.surf.push({ x0: s.x - 2, x1: s.x + 2, z0: s.z - 2, z1: s.z + 2, stairs: true, y: s.y, cx: s.x, cz: s.z, dx: Math.sin(s.r * Math.PI / 2), dz: Math.cos(s.r * Math.PI / 2) });
     else if (d.kind === 'wall') {
@@ -213,7 +169,7 @@ function start(init) {
   S.party = init.party.party; S.pinv = init.party.inv; S.voice = new Set(init.voice); partyHud();
   for (const id of init.dead) { S.dead.add(id); world.setNode(id, false); }
   init.players.forEach(addPlayer); init.animals.forEach(addAnimal); S.bulk = true; init.structs.forEach(addStruct); S.bulk = false; rebuildCol(); refreshCaps();
-  music.start();
+  audio.begin();
   $('login').hidden = true; $('hud').hidden = false; ui.refresh(); ui.vitals();
   ui.toast(`Welcome to Kinwild, ${init.me.name}!`, 'big'); if (init.me.quest === 0) ui.toast('Click the game to look around. Press H for help.');
   if (init.peaceful) ui.chat({ ch: 'sys', m: 'Peaceful mode: wolves will not hunt players.' });
@@ -222,24 +178,25 @@ function start(init) {
 // ---------- network events ----------
 sock.on('p+', addPlayer); sock.on('p-', id => { const p = S.players.get(id); if (p) { scene.remove(p.char); S.players.delete(id); } });
 sock.on('pu', p => { if (p.id === S.id) refreshMe(p); else if (S.me) addPlayer(p); });
-sock.on('a+', a => S.me && addAnimal(a)); sock.on('a-', id => { if (id === S.lock) S.lock = null; const a = S.animals.get(id); if (a) { puff(a.g.position.x, a.g.position.y + .5, a.g.position.z, '#ffffff', 10); scene.remove(a.g); S.animals.delete(id); } });
+sock.on('a+', a => S.me && addAnimal(a)); sock.on('a-', id => { if (id === S.lock) S.lock = null; const a = S.animals.get(id); if (a) { puff(a.g.position.x, a.g.position.y + .5, a.g.position.z, '#ffffff', 10); if (a.hp < 60) { sound({ wolf: 'wolf_die', bear: 'bear_growl', boar: 'boar_grunt', fowl: 'hen', deer: 'deer', spider: 'spider_hiss' }[a.t], { ...at(a.g.position), r: .8, d: .1 }); sound('blunt', { ...at(a.g.position), r: .7, d: .25 }); } scene.remove(a.g); S.animals.delete(id); } });
 sock.on('s', sn => {
   if (!S.me) return; S.time = sn.t;
   for (const [id, x, y, z, r, a, held] of sn.p) { const p = S.players.get(id); if (p) { p.tx = x; p.ty = y; p.tz = z; p.tr = r; p.a = a; G.setHeld(p.char, held || null); } }
   for (const [id, x, y, z, r, mv] of sn.a) { const a = S.animals.get(id); if (a) { a.tx = x; a.ty = y; a.tz = z; a.tr = r; a.mv = mv; } }
 });
 sock.on('me', u => { Object.assign(S.me, u); if (u.hp != null || u.max) ui.vitals(); if (u.skills) recolor(); if (u.inv || u.skills || u.quest != null || u.known || u.perm) { ui.refresh(); buildBar(); } });
-sock.on('nd', ([id, alive]) => { alive ? S.dead.delete(id) : S.dead.add(id); world.setNode(id, !!alive); });
-sock.on('st+', s => S.me && addStruct(s)); sock.on('st-', id => { const s = S.structs.get(id); if (s) { scene.remove(s.g); S.structs.delete(id); rebuildCol(); refreshCaps(s.x, s.z); if (S.build?.hit?.s === s) S.build.hit = null; } });
-sock.on('st~', u => { const s = S.structs.get(u.id); if (!s) return; if (u.d) s.d = u.d; if ('c' in u) { s.c = u.c; if (s.t === 'clan_banner' && u.cc !== s.cc) { s.cc = u.cc; return addStruct(s); } } syncStruct(s); rebuildCol(); });
+const nodeOf = new Map(world.nodes.map(n => [n.id, n]));
+sock.on('nd', ([id, alive]) => { const nd = nodeOf.get(id); if (nd && !alive && S.me) { const tl = NODES[nd.t].tool; if (tl) sound(tl === 'axe' ? 'treefall' : 'rockbreak', { ...at(nd), ref: 8, far: 80, d: .12 }); } alive ? S.dead.delete(id) : S.dead.add(id); world.setNode(id, !!alive); });
+sock.on('st+', s => { if (!S.me) return; addStruct(s); sound(stoneish(s.t) ? 'b_stone' : s.t === 'farm_plot' ? 'dig' : 'b_wood', at(s)); if (s.t === 'campfire' || s.t === 'torch_post') sound('ignite', { ...at(s), d: .3 }); }); sock.on('st-', id => { const s = S.structs.get(id); if (s) { sound(stoneish(s.t) ? 'rockbreak' : 'b_break', at(s)); scene.remove(s.g); S.structs.delete(id); rebuildCol(); refreshCaps(s.x, s.z); if (S.build?.hit?.s === s) S.build.hit = null; } });
+sock.on('st~', u => { const s = S.structs.get(u.id); if (!s) return; if (u.d) { if (STRUCTS[s.t].door && !!u.d.open !== !!s.d.open) sound(u.d.open ? 'door_o' : 'door_c', at(s)); s.d = u.d; } if ('c' in u) { s.c = u.c; if (s.t === 'clan_banner' && u.cc !== s.cc) { s.cc = u.cc; return addStruct(s); } } syncStruct(s); rebuildCol(); });
 sock.on('toast', t => ui.toast(t.m, t.k)); sock.on('chat', c => ui.chat(c));
-sock.on('got', g => { ui.feed(`${ITEMS[g.id].i}+${g.n} <span ${g.q ? `style="color:${QUAL[g.q][1]}"` : ''}>${g.q ? QUAL[g.q][0] + ' ' : ''}${ITEMS[g.id].n}</span>`); });
-sock.on('lvl', l => { ui.toast(`⭐ ${SKILLS[l.sk].n} reached level ${l.l}!`, 'big'); sound('lvl'); });
-sock.on('questDone', q => { ui.toast('✔ ' + q.t, 'good'); sound('craft'); });
+sock.on('got', g => { sound('got', { gap: 90, dry: true }); ui.feed(`${ITEMS[g.id].i}+${g.n} <span ${g.q ? `style="color:${QUAL[g.q][1]}"` : ''}>${g.q ? QUAL[g.q][0] + ' ' : ''}${ITEMS[g.id].n}</span>`); });
+sock.on('lvl', l => { ui.toast(`⭐ ${SKILLS[l.sk].n} reached level ${l.l}!`, 'big'); audio.sting('level'); });
+sock.on('questDone', q => { ui.toast('✔ ' + q.t, 'good'); audio.sting('quest'); });
 sock.on('clan', c => { S.clan = c.clan; S.invites = c.invites; if (ui.tab === 'clan') ui.render(); });
-sock.on('chest', c => { S.chest = c; if (c.t === 'chest' && ui.tab !== 'bag') ui.open('bag'); else if (ui.tab) ui.render(); });       // station storage shows inside the craft tab
-sock.on('hurt', () => { $('hurt').style.opacity = 1; setTimeout(() => $('hurt').style.opacity = 0, 200); sound('hurt'); });
-sock.on('tp', t => { me.x = t.x; me.y = t.y; me.z = t.z; me.vy = 0; ui.toast(t.msg, t.good ? 'good' : 'bad'); });
+sock.on('chest', c => { if (!S.chest && c.t === 'chest') sound('chest'); S.chest = c; if (c.t === 'chest' && ui.tab !== 'bag') ui.open('bag'); else if (ui.tab) ui.render(); });       // station storage shows inside the craft tab
+sock.on('hurt', () => { $('hurt').style.opacity = 1; setTimeout(() => $('hurt').style.opacity = 0, 200); sound('hurt'); audio.danger(); });
+sock.on('tp', t => { me.x = t.x; me.y = t.y; me.z = t.z; me.vy = 0; ui.toast(t.msg, t.good ? 'good' : 'bad'); audio.sting(t.good ? 'zone' : 'down'); });
 sock.on('ah', ([id, hp]) => { const a = S.animals.get(id); if (a) a.hp = hp; });
 sock.on('bolt', b => { const o = new THREE.Vector3(...b.o), t = new THREE.Vector3(...b.t); for (let i = 0; i <= 6; i++) { const q = o.clone().lerp(t, i / 6); puff(q.x, q.y, q.z, '#9be37a', 1); } });
 let partySig = '';
@@ -247,10 +204,12 @@ sock.on('party', v => { S.party = v.party; S.pinv = v.inv; partyHud(); const sig
 sock.on('trade', v => { S.trade = v; if (v && ui.tab !== 'trade') ui.open('trade'); else if (!v && ui.tab === 'trade') ui.close(); else if (ui.tab) ui.render(); });
 sock.on('tradeAsk', v => { S.tradeAsk = v; if (ui.tab === 'who') ui.render(); });
 function partyHud() { $('party').innerHTML = (S.party?.m || []).filter(m => m.id !== S.id).map(m => `<div>${m.name} <span>${m.lv}</span><s><i style="width:${Math.max(0, Math.min(100, 100 * m.hp / m.max))}%"></i></s></div>`).join(''); }
-sock.on('fished', f => { S.fishing = false; if (f.ok) { ui.toast('You caught a fish! 🐟', 'good'); sound('pick'); } });
-sock.on('sw', id => { const p = S.players.get(id); if (p) p.char.userData.swing = 1; });
-sock.on('fx', f => { if (f.k === 'hit') puff(f.x, f.y, f.z, f.c, 7); else if (f.k === 'heal') puff(f.x, f.y, f.z, '#7dff8a', 9); else if (f.k === 'taunt') puff(f.x, f.y, f.z, '#ffd84a', 14); });
-sock.on('arrow', a => arrows.push({ m: arrowMesh(a), o: new THREE.Vector3(...a.o), d: new THREE.Vector3(...a.d), t: 0, len: a.len }));
+sock.on('fished', f => { S.fishing = false; if (f.ok) { ui.toast('You caught a fish!', 'good'); sound('splash'); } });
+sock.on('sw', id => { const p = S.players.get(id); if (p) { p.char.userData.swing = 1; sound('whoosh', at(p.char.position)); } });
+// the server says what was hit, so you only hear a blow that really landed (the colour of the sparks tells what it was made of)
+const HITS = { '#b98450': 'chop', '#8a5a33': 'blunt', '#9aa0a6': 'mine', '#7dbb5a': 'pick', '#c0392b': 'flesh', '#bbbbbb': 'blunt' };
+sock.on('fx', f => { const k = f.k === 'hit' ? HITS[f.c] : f.k; if (S.me && k) { sound(k, { at: [f.x, f.y, f.z], d: f.k === 'hit' && k !== 'pick' ? .1 : 0 }); if (k === 'flesh' && Math.hypot(f.x - me.x, f.z - me.z) < 5) audio.danger(); } if (f.k === 'hit') puff(f.x, f.y, f.z, f.c, 7); else if (f.k === 'heal') puff(f.x, f.y, f.z, '#7dff8a', 9); else if (f.k === 'taunt') puff(f.x, f.y, f.z, '#ffd84a', 14); });
+sock.on('arrow', a => { if (Math.hypot(a.o[0] - me.x, a.o[2] - me.z) > 1.5) sound('bow', { at: a.o }); sound('arrowhit', { at: [a.o[0] + a.d[0] * a.len, a.o[1] + a.d[1] * a.len, a.o[2] + a.d[2] * a.len], d: a.len / 70 }); arrows.push({ m: arrowMesh(a), o: new THREE.Vector3(...a.o), d: new THREE.Vector3(...a.d), t: 0, len: a.len }); });
 
 // ---------- particles & arrows ----------
 const parts = [], pgeo = new THREE.BoxGeometry(.12, .12, .12), arrows = [];
@@ -341,7 +300,7 @@ function cycleTarget(dir = 1) {
   const list = [...S.animals.values()].map(a => { const p = a.g.position, dx = p.x - me.x, dz = p.z - me.z, d = Math.hypot(dx, dz); return { a, d, dot: d < .1 ? 1 : (dx * fx + dz * fz) / d }; })
     .filter(o => o.d < 40 && (o.dot > .3 || o.d < 8)).sort((p, q) => p.d - q.d);
   if (!list.length) { S.lock = null; return ui.toast('No monsters nearby to target'); }
-  const i = list.findIndex(o => o.a.id === S.lock); S.lock = list[i < 0 ? 0 : (i + dir + list.length) % list.length].a.id; sound('pick'); targetFrame();
+  const i = list.findIndex(o => o.a.id === S.lock); S.lock = list[i < 0 ? 0 : (i + dir + list.length) % list.length].a.id; sound('ui_tick'); targetFrame();
 }
 function targetFrame() {
   const a = S.lock != null && lockedAnimal(); if (!a) { $('tframe').innerHTML = ''; return; }
@@ -360,13 +319,13 @@ function swingAnim() { me.char.userData.swing = 1; me.yaw = Math.atan2(...fwd())
 function nearWater() { const [fx, fz] = fwd(); for (let d = 0; d <= 4.5; d += .75) if (heightAt(me.x + fx * d, me.z + fz * d) < .15) return true; return false; }
 function interact() {
   const t = S.target;
-  if (t?.k === 'n') { if (NODES[t.node.t].pick) { emit('pick', { id: t.node.id }); swingAnim(); sound('pick'); } else ui.toast(`Left click to ${NODES[t.node.t].tool === 'axe' ? 'chop' : 'mine'}`); }
+  if (t?.k === 'n') { if (NODES[t.node.t].pick) { emit('pick', { id: t.node.id }); swingAnim(); } else ui.toast(`Left click to ${NODES[t.node.t].tool === 'axe' ? 'chop' : 'mine'}`); }
   else if (t?.k === 's') useStruct(t.s);
-  else if (nearWater()) emit('drink', {}, r => { if (r?.ok) { ui.toast('Ahh, fresh water! 💧', 'good'); sound('eat'); } });
+  else if (nearWater()) emit('drink', {}, r => { if (r?.ok) { ui.toast('Ahh, fresh water!', 'good'); sound('drink'); } });
 }
 function useStruct(s) {
   const d = STRUCTS[s.t]; if (d.station && ui.tab !== 'craft') ui.open('craft');        // the server then sends the station's storage if you may use it
-  emit('sUse', { id: s.id }, r => { if (r?.ok) sound(r.ok === 'drink' ? 'eat' : 'pick'); if (r?.ok === 'harvest') ui.toast('Harvested! 🌾', 'good'); if (r?.ok === 'water') ui.toast('Watered 💧 — it will grow faster', 'good'); if (r?.ok === 'drink') ui.toast('Ahh, fresh water! 💧', 'good'); });
+  emit('sUse', { id: s.id }, r => { if (r?.ok) { const k = { drink: 'drink', harvest: 'pick', water: 'swim' }[r.ok]; if (k) sound(k); } if (r?.ok === 'harvest') ui.toast('Harvested! 🌾', 'good'); if (r?.ok === 'water') ui.toast('Watered 💧 — it will grow faster', 'good'); if (r?.ok === 'drink') ui.toast('Ahh, fresh water! 💧', 'good'); });
 }
 // mana / energy: check before swinging so an empty bar doesn't play the attack for nothing (the server has the final say)
 let lowT = 0;
@@ -384,22 +343,22 @@ function primary() {
     for (let d = 2; d <= 8; d += 1) if (heightAt(me.x + fx * d, me.z + fz * d) < -.1) { swingAnim(); return emit('fish', { x: me.x + fx * d, z: me.z + fz * d }, r => { if (r?.ok) { S.fishing = true; ui.toast('Line is out… stand still and wait for a bite'); } else if (r?.err) ui.toast(r.err); }); }
     return ui.toast('Face the water to cast');
   }
-  if (def?.tool === 'staff') { if (performance.now() - me.lastSwing < 1350) return; swingAnim(); return emit('heal', { id: (S.lock != null && lockedAnimal()?.id) ?? (t?.k === 'a' ? t.a.id : null) }, r => { if (r?.ok === 'heal') { sound('eat'); if (r.name) ui.feed(`${li("heart-pulse")}Healed ${r.name}`); } else if (r?.ok === 'bolt') sound('bow'); }); }
+  if (def?.tool === 'staff') { if (performance.now() - me.lastSwing < 1350) return; swingAnim(); return emit('heal', { id: (S.lock != null && lockedAnimal()?.id) ?? (t?.k === 'a' ? t.a.id : null) }, r => { if (r?.ok === 'heal') { sound('magic'); if (r.name) ui.feed(`${li("heart-pulse")}Healed ${r.name}`); } else if (r?.ok === 'bolt') sound('magic', { r: .8 }); }); }
   const plot = t?.k === 's' && t.s.t === 'farm_plot';
-  if (def && (def.food || def.heal || def.pot || def.slot || def.learn || def.tool === 'water') && !plot) return emit('useItem', { slot: S.sel }, r => { if (r?.ok) sound('eat'); });
+  if (def && (def.food || def.heal || def.pot || def.slot || def.learn || def.tool === 'water') && !plot) return emit('useItem', { slot: S.sel }, r => { if (r?.ok) sound(useSound(def)); });
   if (performance.now() - me.lastSwing < (t?.k === 'a' ? atkSpd(def?.tool) * 1000 : 400)) return;       // weapons have attack speeds against monsters
   swingAnim();
-  if (t?.k === 'a') { emit('swing', { k: 'a', id: t.a.id }); sound('chop'); }
-  else if (t?.k === 'n') { if (NODES[t.node.t].pick) { emit('pick', { id: t.node.id }); sound('pick'); } else { emit('swing', { k: 'n', id: t.node.id }); sound('chop'); } }
+  if (t?.k === 'a') { emit('swing', { k: 'a', id: t.a.id }); sound(def?.tool === 'sword' ? 'blade' : 'whoosh'); }
+  else if (t?.k === 'n') { if (NODES[t.node.t].pick) { emit('pick', { id: t.node.id }); } else { emit('swing', { k: 'n', id: t.node.id }); sound('whoosh', { v: .7 }); } }
   else if (t?.k === 's' && (STRUCTS[t.s.t].door || ['farm_plot', 'chest', 'bed', 'well', 'clan_banner'].includes(t.s.t) || STRUCTS[t.s.t].station) && def?.tool !== 'hammer') useStruct(t.s);
-  else emit('swing', {});
+  else { emit('swing', {}); sound(def?.tool === 'sword' ? 'blade' : 'whoosh'); }
 }
 // Class ability (Q / B): depends on the weapon in hand
 function ability() {
   const def = heldDef(), tool = def?.tool, cl = CLASSES[tool]; if (!cl || S.build || ui.tab) return;
   if (performance.now() < (S.cd[tool] || 0)) return ui.toast(`${cl[3]} is not ready yet`);
   if (!afford(...ABIL_COST[tool])) return;
-  const done = r => { if (r?.ok) { S.cd[tool] = performance.now() + ABIL_CD[tool] * 1000; sound('lvl'); } else if (r?.err) ui.toast(r.err, 'bad'); };
+  const done = r => { if (r?.ok) { S.cd[tool] = performance.now() + ABIL_CD[tool] * 1000; sound({ sword: 'taunt', spear: 'power', staff: 'heal' }[tool]); } else if (r?.err) ui.toast(r.err, 'bad'); };
   if (tool === 'bow') { me.lastSwing = 0; const la = lockInBow(); if (la) { shootAt(la, true); return done({ ok: 1 }); } swingAnim(); sound('bow'); const aim = aimPoint(), from = new THREE.Vector3(me.x, me.y + 1.4, me.z), dist = aim.distanceTo(from); aim.y += .0015 * dist * dist; aim.sub(from).normalize(); emit('shoot', { dx: aim.x, dy: aim.y, dz: aim.z, ab: 1 }); return done({ ok: 1 }); }
   if (tool === 'spear' && S.target?.k !== 'a') return ui.toast('Get close to a monster first');
   swingAnim(); emit('ability', { id: S.target?.k === 'a' ? S.target.a.id : null }, done);
@@ -447,12 +406,12 @@ function mkGhost(o) {
 }
 function ghostShape(v) { const b = S.build; if (!b || b.v === v) return; b.v = v; const pos = b.ghost.position.clone(), rot = b.ghost.rotation.y; scene.remove(b.ghost); b.ghost = mkGhost({ t: b.t, d: {}, v }); b.ghost.position.copy(pos); b.ghost.rotation.y = rot; scene.add(b.ghost); }       // gables change shape to fit the roof
 function stopBuild() { if (!S.build) return; scene.remove(S.build.ghost); S.build = null; S.fly = null; hiBox.visible = false; $('buildbar').hidden = true; ui.hotbar(); $('hotbar').hidden = false; }
-function cyclePiece(dir) { const c = BUILD_CATS[catOf(S.build.t)][2], i = c.indexOf(S.build.t); startBuild(c[(i + dir + c.length) % c.length]); sound('pick'); }
-function pickCat(i) { if (!BUILD_CATS[i]) return; startBuild(lastPick[i]); sound('pick'); }
-function takeApart() { if (S.target?.k !== 's') return; swingAnim(); emit('demolish', { id: S.target.s.id }); sound('chop'); }
+function cyclePiece(dir) { const c = BUILD_CATS[catOf(S.build.t)][2], i = c.indexOf(S.build.t); startBuild(c[(i + dir + c.length) % c.length]); sound('ui_tick'); }
+function pickCat(i) { if (!BUILD_CATS[i]) return; startBuild(lastPick[i]); sound('ui_tick'); }
+function takeApart() { if (S.target?.k !== 's') return; swingAnim(); emit('demolish', { id: S.target.s.id }); sound('whoosh', { v: .6 }); }
 function removeAimed() {
   const s = S.build?.hit?.s; if (!s) return ui.toast('Point the dot at a piece to remove it');
-  emit('demolish', { id: s.id }); sound('chop');
+  emit('demolish', { id: s.id });
 }
 // Free camera: the view leaves the character and flies around so you can see roofs and tight corners.
 function toggleFly() { if (!S.build) return; S.fly = S.fly ? null : { x: camera.position.x, y: camera.position.y, z: camera.position.z }; buildBar(); if (S.fly) ui.toast(padUI() ? 'Flying: left stick moves, A up, LT down, L3 faster. R3 lands.' : 'Flying: WASD moves, Space up, Shift down, Ctrl faster. F lands.'); }
@@ -568,7 +527,7 @@ function placement() {
     default: { const x = Math.round(ax * 2) / 2, z = Math.round(az * 2) / 2; return { x, y: groundAt(x, z, (hit ? hy : me.y) + .5), z, r: b.r }; }
   }
 }
-function placeBuild() { const { x, y, z, r, v } = placement(); emit('place', { t: S.build.t, x, y, z, r, v }, r => { if (r?.err) ui.toast(r.err, 'bad'); else if (r?.ok) sound('place'); }); }
+function placeBuild() { const { x, y, z, r, v } = placement(); emit('place', { t: S.build.t, x, y, z, r, v }, r => { if (r?.err) ui.toast(r.err, 'bad'); }); }
 // Roof ends close themselves: a slope or ridge with no roof piece beside it gets a triangle on that side.
 function capsOf(s) {
   const k = STRUCTS[s.t].kind; if (k !== 'slope' && k !== 'roof') return null;
@@ -601,7 +560,7 @@ function refreshCaps(x, z) {
 }
 
 // ---------- targeting ----------
-function nextPiece() { const l = S.hamList; if (!l || l.length < 2) return; const i = l.findIndex(o => o.s.id === (S.target?.s?.id)); S.hamSel = l[(i + 1) % l.length].s.id; sound('pick'); }
+function nextPiece() { const l = S.hamList; if (!l || l.length < 2) return; const i = l.findIndex(o => o.s.id === (S.target?.s?.id)); S.hamSel = l[(i + 1) % l.length].s.id; sound('ui_tick'); }
 function findTarget() {
   const [fx, fz] = fwd(), def = heldDef(), hammer = def?.tool === 'hammer'; let best = null, bs = 1e9;
   const la = S.lock != null && !hammer && lockedAnimal(); if (la) { const p = la.g.position; if (Math.hypot(p.x - me.x, p.z - me.z) <= (def?.reach || 2.6) + 1) return { k: 'a', a: la, x: p.x, y: p.y, z: p.z, r: .7 }; }
@@ -889,7 +848,7 @@ function frame() {
   let focus; pollPad(raw); if (keysPad !== padUI()) { keysPad = padUI(); $('keys').innerHTML = keysPad ? KEYS_PAD : KEYS_KB; $('keys').classList.toggle('pad', keysPad); buildBar(); }
   if (S.me) {
     if ((S.hold || pad.rt) && canRepeat()) primary();
-    if (S.recall) { if (Math.hypot(me.x - S.recall.x, me.z - S.recall.z) > .6) { S.recall = null; ui.toast('Return Home cancelled'); } else if (performance.now() > S.recall.t) { S.recall = null; emit('recall', {}, r => { if (r?.err) ui.toast(r.err, 'bad'); else sound('lvl'); }); } }
+    if (S.recall) { if (Math.hypot(me.x - S.recall.x, me.z - S.recall.z) > .6) { S.recall = null; ui.toast('Return Home cancelled'); } else if (performance.now() > S.recall.t) { S.recall = null; emit('recall', {}, r => { if (r?.err) ui.toast(r.err, 'bad'); else audio.sting('zone'); }); } }
     updateMe(dt); focus = me.char.position; drawCompass();
     const f = 1 - Math.exp(-dt * 12);
     for (const p of S.players.values()) { const c = p.char.position, moved = Math.hypot(p.tx - c.x, p.tz - c.z); c.x += (p.tx - c.x) * f; c.y += (p.ty - c.y) * f; c.z += (p.tz - c.z) * f; p.char.rotation.y = lerpAng(p.char.rotation.y, p.tr, f); G.animateCharacter(p.char, dt, [0, 5, 8.5, 2.4, 3][p.a] || (moved > .05 ? 4 : 0), p.a); }
@@ -913,7 +872,7 @@ function frame() {
       slowT = 0; targetFrame(); $('prompt').innerHTML = ui.tab ? '' : promptFor(S.target); ui.stam(); drawMini();
       // zone, class ability and buff readouts
       const zo = zoneAt(me.x, me.z), zn = zo.name;
-      if (S.zone !== zn) { if (S.zone) ui.toast(`Entering ${zn} — monsters level ${zo.lo}–${zo.hi}`, zo.lo > myLevel() + 1 ? 'bad' : ''); S.zone = zn; }
+      if (S.zone !== zn) { if (S.zone) audio.sting('zone', .8); if (S.zone) ui.toast(`Entering ${zn} — monsters level ${zo.lo}–${zo.hi}`, zo.lo > myLevel() + 1 ? 'bad' : ''); S.zone = zn; }
       const tool = heldDef()?.tool, cl = CLASSES[tool], cdl = Math.ceil(((S.cd[tool] || 0) - performance.now()) / 1000), bf = S.me.buff && S.me.buff.until > Date.now() + S.off ? S.me.buff : null;
       S.speed = bf ? ITEMS[bf.id].buff.st.speed || 0 : 0;
       $('abil').innerHTML = (cl ? `<div class="${cdl > 0 ? 'cd' : ''}" style="--cd:${Math.min(100, 100 * cdl / ABIL_CD[tool])}%">${cl[2]}${cdl > 0 ? '' : `<kbd>${padUI() ? 'B' : 'Q'}</kbd>`}<small>${cdl > 0 ? cdl : cl[3]}</small></div>` : '') + (bf ? `<div class="buff">${ITEMS[bf.id].i}<small>${Math.ceil((bf.until - Date.now() - S.off) / 60000)} min</small></div>` : '') + (S.recall ? `<div>${li('house')}<small>${Math.ceil((S.recall.t - performance.now()) / 1000)} s</small></div>` : '');
@@ -925,9 +884,9 @@ function frame() {
     }
   } else { cam.yaw += dt * .04; focus = new THREE.Vector3(SPAWN.x, heightAt(SPAWN.x, SPAWN.z), SPAWN.z); cam.dist = 26; }
   if (S.me) cam.dist = 7.5;
-  updateCamera(dt, focus);
+  updateCamera(dt, focus); audio.update(dt);
   world.update(S.time, time, focus, camera);
   if (HD) world.render(camera); else renderer.render(scene, camera);
 }
 frame();
-window.KW = { scene, world, camera, G, toggleView, buildAim, me, cam, S, primary, interact, startBuild, placement, select, ui, cfg, music, emit, voice, osk, oskOpen, ability, recall, toggleFly };
+window.KW = { scene, world, camera, G, toggleView, buildAim, me, cam, S, primary, interact, startBuild, placement, select, ui, cfg, audio, emit, voice, osk, oskOpen, ability, recall, toggleFly };

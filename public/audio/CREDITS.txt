@@ -1,0 +1,38 @@
+Everything here is built from recordings released to the public domain (CC0 1.0). No credit is required; thank you all the same.
+
+Music: "Kinwild" score, composed for this game and performed with recorded instruments from
+- VSCO 2 Community Edition, by Versilian Studios: https://github.com/sgossner/VSCO-2-CE
+- Versilian Community Sample Library (VCSL): https://github.com/sgossner/VCSL
+
+Effects and nature sounds, edited and layered from
+- Impact Sounds and RPG Audio, by Kenney: https://kenney.nl
+- 100 CC0 metal and wood SFX, by rubberduck: https://opengameart.org/content/100-cc0-metal-and-wood-sfx
+- 20 Rustles of dry leaves, by qubodup: https://opengameart.org/content/20-rustles-dry-leaves
+- 20 Sword Sound Effects (Attacks and Clashes), by StarNinjas: https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes
+- 40 CC0 water / splash / slime SFX, by rubberduck: https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+- 6 Short water splashes, by qubodup: https://opengameart.org/content/6-short-water-splashes
+- 7 Eating Crunches, by StarNinjas: https://opengameart.org/content/7-eating-crunches
+- 80 CC0 RPG SFX, by rubberduck: https://opengameart.org/content/80-cc0-rpg-sfx
+- Ambient Bird Sounds, by isaiah658: https://opengameart.org/content/ambient-bird-sounds
+- Baby Animals - Sounds Pack, by Technopeasant: https://opengameart.org/content/baby-animals-sounds-pack
+- Bear Growls, by AntumDeluge: https://opengameart.org/content/bear-growls
+- Boar, by fvcalderan: https://opengameart.org/content/boar-0
+- cricket sounds, by syncopika: https://opengameart.org/content/cricket-sounds
+- Crickets Ambient Noise - loopable, by Wolfgang_: https://opengameart.org/content/crickets-ambient-noise-loopable
+- Different steps on wood, stone, leaves, gravel and mud, by TinyWorlds: https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+- Dog Snarl Grunt Grumble, by qubodup: https://opengameart.org/content/dog-snarl-grunt-grumble
+- Fabric Rustling, by Iochi Glaucus: https://opengameart.org/content/fabric-rustling
+- Fantasy Weapons and Apparel SFX Library, by Vehicle: https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library
+- Fantozzi's Footsteps (Grass/Sand & Stone), by qubodup: https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+- Fireplace Sound loop, by PagDev: https://opengameart.org/content/fireplace-sound-loop
+- Insect Sounds, by fvcalderan: https://opengameart.org/content/insect-sounds
+- Liquid Bottle Drink Set, by qubodup: https://opengameart.org/content/liquid-bottle-drink-set
+- Opening and Closing a Map Sounds, by Spring Spring: https://opengameart.org/content/opening-and-closing-a-map-sounds
+- Park ambiences, by Thimras: https://opengameart.org/content/park-ambiences
+- Quail Sound, by AntumDeluge: https://opengameart.org/content/quail-sound
+- Sea and river wave sounds, by RandomMind: https://opengameart.org/content/sea-and-river-wave-sounds
+- Shovel Sound, by themightyglider: https://opengameart.org/content/shovel-sound
+- Silent beast growls(4), by pauliuw: https://opengameart.org/content/silent-beast-growls4
+- Swishes Sound Pack, by artisticdude: https://opengameart.org/content/swishes-sound-pack
+- tree chop fall thud, by kheetor: https://opengameart.org/content/tree-chop-fall-thud
+- Tree Creaking, by AntumDeluge: https://opengameart.org/content/tree-creaking

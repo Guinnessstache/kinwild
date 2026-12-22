@@ -82,10 +82,10 @@ export function createAudio(g) {        // g: { S, me, cam, cfg, heightAt, surfa
     if ((nightT -= .25) < 0) { nightT = 3 + R() * 6; if (day < .3 && high < .6 && !inn) play('cricket', { at: spot(6, 20), v: .5, r: .92 + R() * .18, ref: 7 }); }
     // animals: calm ones call now and then, hunters growl as they come
     for (const a of S.animals.values()) {
-      const p = a.g.position, d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 30) continue; const T = { wolf: 'wolf_growl', bear: 'bear_growl', spider: 'spider_hiss', boar: 'boar_grunt', fowl: 'hen', deer: 'deer' }[a.t]; if (!T) continue;
-      const hunter = a.t === 'wolf' || a.t === 'bear' || a.t === 'spider', closing = hunter && a.spd > 3 && d < 24; a.callT = (a.callT ?? R() * 14) - .25;
+      const p = a.g.position, d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 30) continue; const T = { wolf: 'wolf_growl', bear: 'bear_growl', spider: 'spider_hiss', boar: 'boar_grunt', fowl: 'hen', deer: 'deer', orc: 'boar_grunt', orc_chief: 'bear_growl' }[a.t], orc = a.t.startsWith('orc'); if (!T) continue;
+      const hunter = a.t === 'wolf' || a.t === 'bear' || a.t === 'spider' || orc, closing = hunter && a.spd > 3 && d < 24; a.callT = (a.callT ?? R() * 14) - .25;
       if (closing && d < 13) danger(); if (closing && a.callT > 5) a.callT = R() * 1.5;
-      if (a.callT < 0) { a.callT = closing ? 2.5 + R() * 3 : 12 + R() * 22; play(T, { at: [p.x, p.y + .6, p.z], v: closing ? 1.2 : .65, ref: 6, r: a.L > 9 ? .86 : 1 }); }
+      if (a.callT < 0) { a.callT = closing ? 2.5 + R() * 3 : 12 + R() * 22; play(T, { at: [p.x, p.y + .6, p.z], v: closing ? 1.2 : .65, ref: 6, r: orc ? .64 : a.L > 9 ? .86 : 1 }); }
     }
   }
 
@@ -101,7 +101,7 @@ export function createAudio(g) {        // g: { S, me, cam, cfg, heightAt, surfa
     // everyone and everything else nearby
     const other = (o, p, len, k, v, r) => { const q = o.ft ||= { x: p.x, z: p.z, n: 0 }; const m = Math.hypot(p.x - q.x, p.z - q.z); q.x = p.x; q.z = p.z; if (m > 3) return; q.n += m; if (q.n > len) { q.n = 0; if (Math.hypot(p.x - me.x, p.z - me.z) < 26) play(k || STEP[g.surfaceAt(p.x, p.y, p.z)], { at: [p.x, p.y, p.z], v, r, ref: 4, far: 26, gap: 20 }); } };
     for (const p of S.players.values()) other(p, p.char.position, 1.8, null, .9);
-    for (const a of S.animals.values()) { const p = a.g.position; if (Math.abs(p.x - me.x) > 26 || Math.abs(p.z - me.z) > 26) { a.ft = null; continue; } const m = a.ft ? Math.hypot(p.x - a.ft.x, p.z - a.ft.z) / Math.max(dt, .001) : 0; a.spd = (a.spd || 0) * .9 + Math.min(12, m) * .1; const k = { bear: [1.3, 1.1, .7], deer: [1.5, .6, 1.05], boar: [1, .7, .95], wolf: [1.5, .5, 1.1] }[a.t]; if (k) other(a, p, k[0], 'st_grass', k[1], k[2]); else a.ft = { x: p.x, z: p.z, n: 0 }; }
+    for (const a of S.animals.values()) { const p = a.g.position; if (Math.abs(p.x - me.x) > 26 || Math.abs(p.z - me.z) > 26) { a.ft = null; continue; } const m = a.ft ? Math.hypot(p.x - a.ft.x, p.z - a.ft.z) / Math.max(dt, .001) : 0; a.spd = (a.spd || 0) * .9 + Math.min(12, m) * .1; const k = { bear: [1.3, 1.1, .7], deer: [1.5, .6, 1.05], boar: [1, .7, .95], wolf: [1.5, .5, 1.1], orc: [1.4, 1, .8], orc_chief: [1.4, 1.2, .7] }[a.t]; if (k) other(a, p, k[0], 'st_grass', k[1], k[2]); else a.ft = { x: p.x, z: p.z, n: 0 }; }
   }
 
   function begin() {       // you are in the world

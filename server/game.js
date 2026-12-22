@@ -2,6 +2,7 @@
 import crypto from 'crypto';
 import { ITEMS, RECIPES, STRUCTS, NODES, ANIMALS, CROPS, SKILLS, QUESTS, STATION_NAMES, xpNeed, DAY_LEN, MAX_LVL, lvlMods, atkSpd, gearKey, COST, MANA_REGEN, ENERGY_REGEN } from '../shared/data.js';
 import { install, stk, distSpawn } from './rpg.js';
+import { installCamps } from './camps.js';
 import { heightAt, biomeAt, genNodes, zoneAt, SPAWN, HALF } from '../shared/terrain.js';
 const EDGE = HALF - 40;      // how far out anything may go
 const CAP = Math.round(Object.values(ANIMALS).reduce((s, d) => s + d.count, 0) * 1.35);     // top-ups around players stop here
@@ -36,10 +37,11 @@ export class Game {
     this.perms = (await this.db.load('perms')) || {};
     for (const st of this.structs.values()) { this.clearNodes(st); if (st.d?.inv) this.fixGear(st.d.inv); }       // nothing grows through floors (also after a map change)
     for (const t in ANIMALS) for (let i = 0; i < ANIMALS[t].count; i++) this.spawnAnimal(t, true);
+    this.initCamps();
     setInterval(() => this.tick(), 100);
     setInterval(() => this.slow(), 1000);
     setInterval(() => this.saveAll().catch(e => console.error('save failed', e.message)), 20000);
-    console.log(`World ready: ${this.nodes.length} resource nodes, ${this.structs.size} structures, ${this.animals.size} animals${PEACEFUL ? ' (peaceful)' : ''}`);
+    console.log(`World ready: ${this.nodes.length} resource nodes, ${this.structs.size} structures, ${this.animals.size} animals, ${this.camps.size} orc camps${PEACEFUL ? ' (peaceful)' : ''}`);
   }
 
   async saveAll() {
@@ -106,7 +108,7 @@ export class Game {
       id: pid, now: Date.now(), time: this.time, peaceful: PEACEFUL, me: this.priv(p),
       players: [...this.players.values()].filter(o => o !== p).map(o => this.pub(o)),
       structs: [...this.structs.values()].map(s => this.spub(s)), dead: [...this.dead.keys()],
-      animals: [...this.animals.values()].map(a => this.apub(a)),
+      animals: [...this.animals.values()].map(a => this.apub(a)), camps: [...this.camps.values()].map(c => this.cpub(c)),
       clan: this.clanView(p), party: this.partyView(p), voice: [...this.players.values()].filter(o => o.voice).map(o => o.id),
     } };
   }
@@ -212,8 +214,9 @@ export class Game {
     const ps = [...this.players.values()];
     // never let a player's surroundings run dry: if fewer than 10 creatures are within 120 m, one wanders in from out of sight
     for (const p of ps) { let n = 0; for (const a of this.animals.values()) if (Math.abs(a.x - p.x) < 120 && Math.abs(a.z - p.z) < 120 && Math.hypot(a.x - p.x, a.z - p.z) < 120) n++;
-      if (n < 10 && this.animals.size < CAP) { const ts = Object.keys(ANIMALS); this.spawnAnimal(ts[Math.floor(Math.random() * ts.length)], false, p, true); } }
+      if (n < 10 && this.animals.size < CAP) { const ts = Object.keys(ANIMALS).filter(t => ANIMALS[t].count); this.spawnAnimal(ts[Math.floor(Math.random() * ts.length)], false, p, true); } }
     for (const t in ANIMALS) { const miss = ANIMALS[t].count - (cnt[t] || 0); for (let k = 0; k < Math.min(3, Math.ceil(miss / 15)); k++) if (Math.random() < .5) this.spawnAnimal(t, false, ps.length && Math.random() < .5 ? ps[Math.floor(Math.random() * ps.length)] : null); }
+    this.tickCamps(now);
     this.dirty = this.dirty || this.players.size > 0 && now % 60000 < 1000;   // keep time-of-day roughly saved
   }
 
@@ -292,8 +295,8 @@ export class Game {
   hitAnimal(a, dmg, p, sk = 'melee') {
     const d = ANIMALS[a.t], now = Date.now();
     if (a.ret) { this.fx('hit', a.x, a.y + .6, a.z, { c: '#bbbbbb' }); return this.toast(p, 'It is running home — it can’t be hurt until it gets there'); }      // evading
-    dmg *= lvlMods(a.L - this.plvl(p)).youHit; a.hp -= dmg;
-    this.fx('hit', a.x, a.y + .6, a.z, { c: '#c0392b' });
+    dmg *= lvlMods(a.L - this.plvl(p)).youHit; a.hp -= dmg; if (a.camp) this.campHit(a, p);
+    this.fx('hit', a.x, a.y + (d.tall || .6), a.z, { c: '#c0392b' });
     if (!(a.taunt > now)) { a.target = p.id; a.until = now + 14000; }
     const grey = a.L < this.plvl(p) - 2 ? .1 : 1;          // far weaker monsters teach almost nothing
     this.xp(p, sk, (1 + a.L * .5) * grey);
@@ -306,6 +309,7 @@ export class Game {
     for (const o of pt ? pt.m.map(i => this.players.get(i)).filter(o => o && this.near(p, o, 45)) : [p]) {      // party members nearby all learn from the kill
       this.xp(o, o === p ? sk : this.dmgOf(o)[1], xp * .5); this.xp(o, 'hunting', xp * .5); if (o !== p) this.flush(o);
     }
+    if (a.camp) this.campKill(a, p);
     this.flush(p);
   }
   onShoot(p, d) {
@@ -320,14 +324,14 @@ export class Game {
     // Tab target: the arrow flies at the locked monster's real position (allowing for the arrow's drop), so it hits
     // unless the ground is in the way. Without a target it goes where the crosshair points.
     const lock = d.tid != null ? this.animals.get(d.tid) : null;
-    if (lock && Math.hypot(lock.x - ox, lock.z - oz) < 45) { const tx = lock.x - ox, tz = lock.z - oz, h = Math.hypot(tx, tz), ty = lock.y + .6 - oy + .0015 * h * h; len = Math.hypot(tx, ty, tz); d = { dx: tx, dy: ty, dz: tz }; }
+    if (lock && Math.hypot(lock.x - ox, lock.z - oz) < 45) { const tx = lock.x - ox, tz = lock.z - oz, h = Math.hypot(tx, tz), ty = lock.y + (ANIMALS[lock.t].tall || .6) - oy + .0015 * h * h; len = Math.hypot(tx, ty, tz); d = { dx: tx, dy: ty, dz: tz }; }
     this.take(p, 'arrow', 1); this.wear(p);
     const dx = d.dx / len, dy = d.dy / len, dz = d.dz / len;
     let dist = 60, hit = null;
     outer: for (let t = 1; t < 60; t += 0.5) {
       const x = ox + dx * t, y = oy + dy * t - 0.0015 * t * t, z = oz + dz * t;
       if (y < heightAt(x, z)) { dist = t; break; }
-      for (const a of this.animals.values()) if (Math.hypot(a.x - x, a.y + .6 - y, a.z - z) < (a === lock ? 1.6 : 1.1)) { hit = a; dist = t; break outer; }
+      for (const a of this.animals.values()) if (Math.hypot(a.x - x, a.y + (ANIMALS[a.t].tall || .6) - y, a.z - z) < (a === lock ? 1.6 : 1.1)) { hit = a; dist = t; break outer; }
     }
     this.io.to('game').volatile.emit('arrow', { o: [r2(ox), r2(oy), r2(oz)], d: [dx, dy, dz], len: dist });
     if (hit) { const [dmg, sk] = this.dmgOf(p); this.hitAnimal(hit, dmg * mul, p, sk); }
@@ -351,17 +355,18 @@ export class Game {
       else if (d.mode === 'hunt') {
         if (tgt) mode = 'chase';
         // hunts at night anywhere, and by day in the wilder zones; ignores players far above its level and anyone by a fire
-        else if (!PEACEFUL && (night || a.L >= 4) && np && nd < d.sense * (np.a === 3 ? .6 : 1) && a.L >= this.plvl(np) - 2 && !this.nearFire(np)) { tgt = np; mode = 'chase'; }
+        else if (!PEACEFUL && (night || a.L >= 4) && np && nd < d.sense * (np.a === 3 ? .6 : 1) && a.L >= this.plvl(np) - 2 && (d.brave || !this.nearFire(np))) { tgt = np; mode = 'chase'; }
       }
       if (mode === 'flee') { a.ang = Math.atan2(a.x - tgt.x, a.z - tgt.z) + Math.sin(now / 400 + a.id) * 0.5; a.spd = d.run; }
       else if (mode === 'chase') {
         const q = Math.hypot(tgt.x - a.x, tgt.z - a.z);
         if (home > LEASH) { a.target = null; a.ret = true; a.taunt = 0; continue; }
-        if (q > 45 || (d.mode === 'hunt' && this.nearFire(tgt) && !a.target)) { a.target = null; a.spd = 0; }
-        else { a.ang = Math.atan2(tgt.x - a.x, tgt.z - a.z); a.spd = q > 1.5 ? d.run : 0;
-          if (q < 2 && now > a.atk) { a.atk = now + 1400; this.hurt(tgt, d.dmg * (1 + .3 * (a.L - 1)) * lvlMods(a.L - this.plvl(tgt)).itHits, `A level ${a.L} ${d.n.toLowerCase()} got you.`); this.flush(tgt); } }
+        if (q > 45 || (d.mode === 'hunt' && !d.brave && this.nearFire(tgt) && !a.target)) { a.target = null; a.spd = 0; }
+        else { a.ang = Math.atan2(tgt.x - a.x, tgt.z - a.z); a.spd = q > (d.reach || 2) - .5 ? d.run : 0;
+          if (a.camp) for (const i of this.camps.get(a.camp)?.ids || []) { const b = this.animals.get(i); if (!b || b === a) continue; const ex = a.x - b.x, ez = a.z - b.z, e = Math.hypot(ex, ez); if (e < 1.3 && e > .01) { a.x += ex / e * .08; a.z += ez / e * .08; } }      // they spread out around you
+          if (q < (d.reach || 2) && now > a.atk) { a.atk = now + (d.atk || 1400); this.io.to('game').volatile.emit('aa', a.id); this.hurt(tgt, d.dmg * (1 + .3 * (a.L - 1)) * lvlMods(a.L - this.plvl(tgt)).itHits, `A level ${a.L} ${d.n.toLowerCase()} got you.`); this.flush(tgt); } }
       } else {
-        a.tw -= dt; if (a.tw <= 0) { a.tw = 2 + Math.random() * 5; if (Math.random() < 0.5) a.spd = 0; else { a.spd = d.walk; a.ang = home > 18 ? Math.atan2(a.hx - a.x, a.hz - a.z) + (Math.random() - .5) : Math.random() * 6.28; } }      // wanders, drifting back toward home
+        a.tw -= dt; if (a.tw <= 0) { a.tw = 2 + Math.random() * 5; if (Math.random() < 0.5) a.spd = 0; else { a.spd = d.walk; a.ang = home > (d.roam || 18) ? Math.atan2(a.hx - a.x, a.hz - a.z) + (Math.random() - .5) : Math.random() * 6.28; } }      // wanders, drifting back toward home
       }
       if (a.spd > 0) {
         const nx = a.x + Math.sin(a.ang) * a.spd * dt, nz = a.z + Math.cos(a.ang) * a.spd * dt;
@@ -475,6 +480,7 @@ export class Game {
     if (def.needs ? !this.count(p, def.needs) : (!def.free && !this.count(p, 'hammer'))) return { err: def.needs ? 'You need a Hoe for that' : 'You need a Building Hammer (craft one with C)' };
     if (def.clan && !p.clan) return { err: 'Join or create a clan first (G)' };
     if (!this.hasAll(p, def.cost)) return { err: `${def.n} needs ` + this.missing(p, def.cost) };
+    if (this.campAt(x, z, 8)) return { err: 'Too close to an orc camp. Clear it first' };
     for (const s of this.structs.values()) {
       const sd = STRUCTS[s.t]; if (Math.abs(s.x - x) > 0.3 || Math.abs(s.z - z) > 0.3 || Math.abs(s.y - y) > 0.5) continue;
       if (sd.kind === def.kind && (def.kind !== 'wall' || s.r === r)) return { err: 'Something is already built there' };
@@ -595,4 +601,4 @@ export class Game {
   }
 }
 function clr(v, def) { return /^#[0-9a-fA-F]{6}$/.test(v) ? v : def; }
-install(Game);
+install(Game); installCamps(Game);

@@ -20,7 +20,7 @@ function canHD() {        // first visit: realistic only where a real graphics c
 let gfxMode = GFX_NAMES[localStorage.kwGfx] ? localStorage.kwGfx : canHD() ? 'hd' : 'high', G;
 if (gfxMode === 'hd' || gfxMode === 'ultra') try { G = await import('./hd/index.js'); } catch (e) { console.error('Realistic graphics could not start, using Classic', e); gfxMode = 'high'; }
 G ||= await import('./gfx.js'); const HD = !!G.HD;
-const S = window.S = { me: null, id: null, players: new Map(), animals: new Map(), structs: new Map(), dead: new Set(), time: .3, clan: null, invites: [], chest: null, sel: 0, build: null, off: 0, keys: {}, stam: 100, target: null, sneak: false, fishing: false, stock: {}, who: [], party: null, pinv: null, trade: null, tradeAsk: null, voice: new Set(), cd: {}, fly: null, recall: null };
+const S = window.S = { me: null, id: null, players: new Map(), animals: new Map(), structs: new Map(), camps: new Map(), dead: new Set(), time: .3, clan: null, invites: [], chest: null, sel: 0, build: null, off: 0, keys: {}, stam: 100, target: null, sneak: false, fishing: false, stock: {}, who: [], party: null, pinv: null, trade: null, tradeAsk: null, voice: new Set(), cd: {}, fly: null, recall: null };
 try { S.view = localStorage.kwView === 'first' ? 'first' : 'third'; } catch { S.view = 'third'; }
 const sock = io({ transports: ['websocket', 'polling'] });
 const emit = (ev, d, cb) => sock.emit(ev, d ?? {}, cb);
@@ -128,9 +128,12 @@ const ringGeo = new THREE.RingGeometry(.82, 1, 24); ringGeo.rotateX(-Math.PI / 2
 const myLevel = () => combatLevel(S.me.skills);
 function addAnimal(a) {       // every monster stands on a ring coloured by its level next to yours
   const g = G.makeAnimal(a.t), con = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: conColor(a.L, myLevel()), transparent: true, opacity: .9, depthWrite: false }));
-  con.position.y = .07; con.scale.setScalar(G.ANIMAL_R[a.t] || .7); g.add(con); g.position.set(a.x, a.y, a.z); g.scale.setScalar(1 + Math.min(.6, (a.L - 1) * .022)); scene.add(g);      // tougher monsters are a bit bigger
+  con.position.y = .07; con.scale.setScalar(G.ANIMAL_R[a.t] || .7); g.add(con); g.position.set(a.x, a.y, a.z); g.scale.setScalar(a.t === 'orc' || a.t === 'orc_chief' ? (a.t === 'orc' ? 1 : 1.24) * (1 + Math.min(.12, a.L * .004)) : 1 + Math.min(.6, (a.L - 1) * .022)); scene.add(g);      // tougher monsters are a bit bigger
   S.animals.set(a.id, { ...a, g, con, tx: a.x, ty: a.y, tz: a.z, tr: a.r || 0, mv: 0 });
 }
+// ---------- orc camps ----------
+function addCamp(c) { dropCamp(c.id); const g = G.makeCamp(c, heightAt); g.position.set(c.x, c.y, c.z); scene.add(g); S.camps.set(c.id, { ...c, g }); if (!S.bulk) rebuildCol(); }
+function dropCamp(id) { const c = S.camps.get(id); if (c) { scene.remove(c.g); S.camps.delete(id); if (!S.bulk) rebuildCol(); } }
 function recolor() { const l = myLevel(); for (const a of S.animals.values()) a.con.material.color.set(conColor(a.L, l)); }
 const col = { surf: [], walls: [], circ: [], ceil: [] };
 function addStruct(s) {
@@ -140,7 +143,7 @@ function addStruct(s) {
 }
 function syncStruct(s) { const u = s.g.userData; if (u.door) u.door.rotation.y = s.d.open ? -1.7 : 0; G.setCrop(s.g, s.d, Date.now() + S.off); }
 function rebuildCol() {
-  world.structs?.(S.structs);
+  world.structs?.(S.structs, S.camps);
   col.surf = []; col.walls = []; col.circ = []; col.ceil = [];
   for (const s of S.structs.values()) {
     const d = STRUCTS[s.t];
@@ -152,6 +155,7 @@ function rebuildCol() {
       if (d.door) { seg(-2, -.75); seg(.75, 2); if (!s.d.open) seg(-.75, .75); } else seg(-2, 2);
     } else if (d.r) col.circ.push({ x: s.x, z: s.z, r: d.r, y0: s.y - .5, y1: s.y + 1.4 });
   }
+  for (const c of S.camps.values()) for (const [x, z, r] of c.g.userData.solid || []) col.circ.push({ x: c.x + x, z: c.z + z, r, y0: c.y - 3, y1: c.y + 3 });
 }
 function groundAt(x, z, py) {
   let h = heightAt(x, z);
@@ -169,7 +173,7 @@ function start(init) {
   refreshMe({ name: init.me.name, look: init.me.look, armor: ITEMS[init.me.equip.chest?.id]?.mat, eq: ['head', 'chest', 'legs', 'offhand'].map(k => gearKey(init.me.equip[k])), tag: S.clan?.tag, col: S.clan?.color });
   S.party = init.party.party; S.pinv = init.party.inv; S.voice = new Set(init.voice); partyHud();
   for (const id of init.dead) { S.dead.add(id); world.setNode(id, false); }
-  init.players.forEach(addPlayer); init.animals.forEach(addAnimal); S.bulk = true; init.structs.forEach(addStruct); S.bulk = false; rebuildCol(); refreshCaps();
+  init.players.forEach(addPlayer); init.animals.forEach(addAnimal); S.bulk = true; for (const c of init.camps || []) addCamp(c); init.structs.forEach(addStruct); S.bulk = false; rebuildCol(); refreshCaps();
   audio.begin();
   $('login').hidden = true; $('hud').hidden = false; ui.refresh(); ui.vitals();
   ui.toast(`Welcome to Kinwild, ${init.me.name}!`, 'big'); if (init.me.quest === 0) ui.toast('Click the game to look around. Press H for help.');
@@ -179,7 +183,11 @@ function start(init) {
 // ---------- network events ----------
 sock.on('p+', addPlayer); sock.on('p-', id => { const p = S.players.get(id); if (p) { scene.remove(p.char); S.players.delete(id); } });
 sock.on('pu', p => { if (p.id === S.id) refreshMe(p); else if (S.me) addPlayer(p); });
-sock.on('a+', a => S.me && addAnimal(a)); sock.on('a-', id => { if (id === S.lock) S.lock = null; const a = S.animals.get(id); if (a) { puff(a.g.position.x, a.g.position.y + .5, a.g.position.z, '#ffffff', 10); if (a.hp < 60) { sound({ wolf: 'wolf_die', bear: 'bear_growl', boar: 'boar_grunt', fowl: 'hen', deer: 'deer', spider: 'spider_hiss' }[a.t], { ...at(a.g.position), r: .8, d: .1 }); sound('blunt', { ...at(a.g.position), r: .7, d: .25 }); } scene.remove(a.g); S.animals.delete(id); } });
+sock.on('a+', a => S.me && addAnimal(a)); sock.on('a-', id => { if (id === S.lock) S.lock = null; const a = S.animals.get(id); if (a) { puff(a.g.position.x, a.g.position.y + .5, a.g.position.z, '#ffffff', 10); if (a.hp < 60) { sound({ wolf: 'wolf_die', bear: 'bear_growl', boar: 'boar_grunt', fowl: 'hen', deer: 'deer', spider: 'spider_hiss', orc: 'boar_grunt', orc_chief: 'bear_growl' }[a.t], { ...at(a.g.position), r: a.t.startsWith('orc') ? .62 : .8, d: .1 }); sound('blunt', { ...at(a.g.position), r: .7, d: .25 }); } scene.remove(a.g); S.animals.delete(id); } });
+sock.on('c+', c => S.me && addCamp(c)); sock.on('c-', dropCamp);
+sock.on('c*', c => { const o = S.camps.get(c.id); if (!o) return; o.n = c.n; o.L = c.L; if (c.done && !o.done) { o.done = 1; o.g.userData.out?.(); sound('ignite', { ...at(o), r: .6 }); } });
+sock.on('campDone', d => { ui.toast(`Orc camp cleared! +${d.xp} bonus XP`, 'big'); audio.sting('quest'); });
+sock.on('aa', id => { const a = S.animals.get(id); if (!a) return; a.g.userData.strike?.(); if (a.t.startsWith('orc')) sound('whoosh', { ...at(a.g.position), r: .7, d: .1 }); });
 sock.on('s', sn => {
   if (!S.me) return; S.time = sn.t;
   for (const [id, x, y, z, r, a, held] of sn.p) { const p = S.players.get(id); if (p) { p.tx = x; p.ty = y; p.tz = z; p.tr = r; p.a = a; G.setHeld(p.char, held || null); } }
@@ -375,7 +383,7 @@ function aimPoint() {      // what is under the crosshair: an animal, the ground
   const d = new THREE.Vector3(), o = camera.position; camera.getWorldDirection(d);
   for (let t = S.view === 'first' ? .4 : cam.dist * .7; t < 70; t += .5) {
     const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
-    for (const a of S.animals.values()) { const p = a.g.position; if (Math.hypot(p.x - x, p.y + .6 - y, p.z - z) < 1.3) return new THREE.Vector3(a.tx, a.ty + .6, a.tz); }
+    for (const a of S.animals.values()) { const p = a.g.position, h = ANIMALS[a.t].tall || .6; if (Math.hypot(p.x - x, p.y + h - y, p.z - z) < 1.3) return new THREE.Vector3(a.tx, a.ty + h, a.tz); }
     if (y < heightAt(x, z)) return new THREE.Vector3(x, y, z);
   }
   return o.clone().addScaledVector(d, 70);
@@ -621,6 +629,7 @@ const mapImg = (() => { const c = document.createElement('canvas'); c.width = c.
 function mapDots(x, toPx, scale) {
   const dot = (wx, wz, c, r) => { const [px, py] = toPx(wx, wz); x.fillStyle = c; x.strokeStyle = 'rgba(8,12,12,.85)'; x.lineWidth = 1.5 * scale; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); x.stroke(); };
   for (const s of S.structs.values()) if ((s.o === S.id || (S.clan && s.c === S.clan.id)) && (s.t === 'bed' || s.t === 'campfire' || s.t === 'clan_banner')) dot(s.x, s.z, s.t === 'clan_banner' ? S.clan?.color || '#fff' : '#e6b566', 3 * scale);
+  for (const c of S.camps.values()) { if (c.done) continue; const [px, py] = toPx(c.x, c.z), q = 5.5 * scale; x.fillStyle = '#c4301f'; x.strokeStyle = 'rgba(8,12,12,.9)'; x.lineWidth = 1.6 * scale; x.lineJoin = 'round'; x.beginPath(); x.moveTo(px, py - q); x.lineTo(px + q, py + q * .8); x.lineTo(px + q * .3, py + q * .8); x.lineTo(px, py + q * .1); x.lineTo(px - q * .3, py + q * .8); x.lineTo(px - q, py + q * .8); x.closePath(); x.stroke(); x.fill(); }       // red tent = orc camp
   for (const p of S.players.values()) dot(p.char.position.x, p.char.position.z, S.party?.m.some(m => m.id === p.id) ? '#8fe08a' : p.col || '#d5dad4', 4 * scale);
   const [px, py] = toPx(me.x, me.z); x.save(); x.translate(px, py); x.rotate(-me.yaw + Math.PI); x.fillStyle = '#fff'; x.strokeStyle = 'rgba(8,12,12,.9)'; x.lineWidth = 1.6 * scale; x.beginPath(); x.moveTo(0, -7 * scale); x.lineTo(5 * scale, 6 * scale); x.lineTo(-5 * scale, 6 * scale); x.closePath(); x.fill(); x.stroke(); x.restore();
 }
@@ -643,6 +652,7 @@ function drawMap(c) {
     x.font = `600 ${15 * z1}px "Barlow Condensed", sans-serif`; x.lineWidth = 3 * z1; x.strokeStyle = 'rgba(8,12,12,.8)'; x.strokeText(z.name, px, py); x.fillStyle = '#fff'; x.fillText(z.name, px, py);
     x.font = `600 ${13 * z1}px "Barlow Condensed", sans-serif`; x.strokeText(`${z.lo}–${z.hi}`, px, py + 13 * z1); x.fillStyle = { '#e5484d': '#ff9a8c', '#4a90e2': '#9cc8ff', '#4caf50': '#a2e09a', '#9a9a9a': '#cfcfcf' }[conColor(z.lo + 1, lv)] || conColor(z.lo + 1, lv); x.fillText(`${z.lo}–${z.hi}`, px, py + 13 * z1);
   }
+  for (const c of S.camps.values()) { if (c.done) continue; const px = (c.x + HALF) * k, py = (c.z + HALF) * k; x.font = `600 ${12 * z1}px "Barlow Condensed", sans-serif`; x.lineWidth = 3 * z1; x.strokeStyle = 'rgba(8,12,12,.85)'; x.strokeText(`Orcs ${c.L}`, px, py + 19 * z1); x.fillStyle = conColor(c.L, lv); x.fillText(`Orcs ${c.L}`, px, py + 19 * z1); }
   x.restore(); mapDots(x, (wx, wz) => [(wx + HALF) * k, (wz + HALF) * k], 1.25 * z1);
 }
 
@@ -860,7 +870,7 @@ function frame() {
     for (const s of S.structs.values()) { const u = s.g.userData; if (u.flame) { const k = 1 + Math.sin(time * 11 + s.id) * .12 + Math.sin(time * 23 + s.id) * .08; u.flame.scale.set(k, 1 + Math.sin(time * 15 + s.id) * .2, k); } }
     // targeting + prompt
     S.target = S.build ? null : findTarget();
-    { const la = S.lock != null && S.animals.get(S.lock); lockMark.visible = !!la; if (la) { lockMark.position.set(la.g.position.x, la.g.position.y + 1.9 * la.g.scale.y + Math.sin(time * 4) * .12, la.g.position.z); lockMark.rotation.y = time * 2; } }
+    { const la = S.lock != null && S.animals.get(S.lock); lockMark.visible = !!la; if (la) { lockMark.position.set(la.g.position.x, la.g.position.y + (la.t.startsWith('orc') ? 2.75 : 1.9) * la.g.scale.y + Math.sin(time * 4) * .12, la.g.position.z); lockMark.rotation.y = time * 2; } }
     if (!S.build) { const hs = heldDef()?.tool === 'hammer' && S.target?.s; hiBox.visible = !!hs; if (hs) hiBox.setFromObject(hs.g); }
     if (S.target && !(S.target.k === 's' && heldDef()?.tool === 'hammer')) { const t = S.target; ring.visible = true; ring.position.set(t.x, Math.max(t.y, groundAt(t.x, t.z, me.y + 2)) + .12, t.z); ring.scale.setScalar(t.r * (1 + Math.sin(time * 5) * .05)); } else ring.visible = false;
     if (S.build) {
@@ -875,6 +885,7 @@ function frame() {
       // zone, class ability and buff readouts
       const zo = zoneAt(me.x, me.z), zn = zo.name;
       if (S.zone !== zn) { if (S.zone) audio.sting('zone', .8); if (S.zone) ui.toast(`Entering ${zn} — monsters level ${zo.lo}–${zo.hi}`, zo.lo > myLevel() + 1 ? 'bad' : ''); S.zone = zn; }
+      { let c0 = null; for (const c of S.camps.values()) if (!c.done && Math.hypot(c.x - me.x, c.z - me.z) < (S.campNear === c.id ? 75 : 55)) c0 = c; if (c0 && S.campNear !== c0.id) ui.toast(`Orc camp ahead: ${c0.n} orcs, level ${c0.L}`, c0.L > myLevel() + 1 ? 'bad' : ''); S.campNear = c0?.id ?? null; }
       const tool = heldDef()?.tool, cl = CLASSES[tool], cdl = Math.ceil(((S.cd[tool] || 0) - performance.now()) / 1000), bf = S.me.buff && S.me.buff.until > Date.now() + S.off ? S.me.buff : null;
       S.speed = bf ? ITEMS[bf.id].buff.st.speed || 0 : 0;
       $('abil').innerHTML = (cl ? `<div class="${cdl > 0 ? 'cd' : ''}" style="--cd:${Math.min(100, 100 * cdl / ABIL_CD[tool])}%">${cl[2]}${cdl > 0 ? '' : `<kbd>${padUI() ? 'B' : 'Q'}</kbd>`}<small>${cdl > 0 ? cdl : cl[3]}</small></div>` : '') + (bf ? `<div class="buff">${ITEMS[bf.id].i}<small>${Math.ceil((bf.until - Date.now() - S.off) / 60000)} min</small></div>` : '') + (S.recall ? `<div>${li('house')}<small>${Math.ceil((S.recall.t - performance.now()) / 1000)} s</small></div>` : '');

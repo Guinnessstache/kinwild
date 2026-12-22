@@ -198,8 +198,9 @@ const AN = {
 };
 AN.spider = { b: [.7, .32, .8], lh: .3, lw: .06, c: '#3a2f3f', h: [.34, .28, .3], x: (y, z) => [P(box(.06, .06, .02), '#e5484d', .08, y + .04, z + .16), P(box(.06, .06, .02), '#e5484d', -.08, y + .04, z + .16), P(ico(.42), '#2c2431', 0, y + .05, -z - .55, 0, 0, 0, 1, .8, 1.1), ...[-1, 1].flatMap(s => [.3, 0, -.3].map(q => P(box(.5, .05, .05), '#3a2f3f', s * .55, y - .12, q, 0, 0, s * .5)))] };
 AN.bear = { b: [.8, .8, 1.5], lh: .55, lw: .2, c: '#6b4a32', h: [.5, .46, .5], hy: .1, x: (y, z) => [P(box(.12, .12, .06), '#4a3221', .18, y + .28, z - .1), P(box(.12, .12, .06), '#4a3221', -.18, y + .28, z - .1), P(box(.24, .2, .2), '#8a6a4c', 0, y - .08, z + .3), P(box(.08, .06, .04), '#22252b', 0, y - .02, z + .41)] };
-export const ANIMAL_R = { rabbit: .45, fowl: .4, deer: .8, boar: .8, wolf: .75, spider: .75, bear: 1.1 };      // radius of the level ring under each kind
+export const ANIMAL_R = { rabbit: .45, fowl: .4, deer: .8, boar: .8, wolf: .75, spider: .75, bear: 1.1, orc: .85, orc_chief: .95 };      // radius of the level ring under each kind
 export function makeAnimal(t) {
+  if (t === 'orc' || t === 'orc_chief') return makeOrc(t);
   const a = AN[t], g = new THREE.Group(), [w, h, l] = a.b, by = a.lh + h / 2, hy = by + (a.hy || .1), hz = l / 2 + a.h[2] * .3;
   g.add(M([P(box(w, h, l), a.c, 0, by, 0), P(box(...a.h), a.c, 0, hy, hz), ...a.x(hy, hz)]));
   const legs = []; const lp = a.two ? [[.07, 0], [-.07, 0]] : [[w / 2 - .06, l / 2 - .1], [-w / 2 + .06, l / 2 - .1], [w / 2 - .06, -l / 2 + .1], [-w / 2 + .06, -l / 2 + .1]];
@@ -207,8 +208,24 @@ export function makeAnimal(t) {
   g.userData = { legs, phase: Math.random() * 6 }; return g;
 }
 export function animateAnimal(g, dt, mv) {
-  const u = g.userData; u.phase += dt * (mv === 2 ? 16 : mv === 1 ? 7 : 0); const s = Math.sin(u.phase) * (mv ? .7 : 0);
+  const u = g.userData; if (u.orc) return animateCharacter(u.orc, dt, [0, 2, 6.5][mv], mv);
+  u.phase += dt * (mv === 2 ? 16 : mv === 1 ? 7 : 0); const s = Math.sin(u.phase) * (mv ? .7 : 0);
   u.legs.forEach((l, i) => l.rotation.x = (i % 3 === 0 ? s : -s));
+}
+
+// ---- orcs and their camps ----
+function makeOrc(t) {
+  const g = new THREE.Group(), c = makeCharacter({ shirt: '#5a3a22', hair: '#241812', skin: '#6d8a42' }, 'leather'); setHeld(c, 'iron_axe'); c.scale.set(1.18, 1.1, 1.18); g.add(c);
+  g.userData = { orc: c, legs: [], phase: 0, strike: () => { c.userData.swing = 1; } }; if (t === 'orc_chief') c.add(M([P(cyl(.24, .22, .1, 8), '#d9b23a', 0, 1.98, 0)])); return g;
+}
+export function makeCamp(c, H) {
+  const g = new THREE.Group(), u = g.userData, solid = u.solid = [[0, 0, .9]], at = (a, r) => [Math.sin(c.r + a) * r, Math.cos(c.r + a) * r], y = (x, z) => H(c.x + x, c.z + z) - c.y, ps = [], tn = [];
+  for (const a of [2.3, 3.55, 4.75]) { const [x, z] = at(a, 7.4); solid.push([x, z, 1.5]); tn.push(P(cone(1.75, 2.7, 7), '#7d5c3c', x, y(x, z) + 1.3, z), P(box(.8, 1.3, .1), '#17110b', x * .83, y(x * .83, z * .83) + .6, z * .83, 0, Math.atan2(-x, -z), 0)); }
+  for (const [a0, n] of [[.75, 5], [1.95, 9], [4.6, 7]]) for (let i = 0; i < n; i++) { const [x, z] = at(a0 + i * .115, 10.2); ps.push(P(cone(.11, 2.1, 5), i % 2 ? '#8a5f3c' : '#6e4a2e', x, y(x, z) + .9, z)); }
+  for (const a of [-.3, .3]) { const [x, z] = at(a, 9.6), r = Math.atan2(x, z), h = y(x, z); solid.push([x, z, .2]); ps.push(P(cyl(.06, .08, 3.9, 6), '#6e4a2e', x, h + 1.9, z), P(box(1, 1.7, .06), '#8a2318', x, h + 2.5, z, 0, r, 0), P(ico(.2), '#e4d9b8', x, h + 4, z)); }
+  for (let i = 0; i < 9; i++) ps.push(P(dod(.22), i % 2 ? '#9aa0a6' : '#b3b8bd', Math.cos(i * .7) * .95, .12, Math.sin(i * .7) * .95)); for (const r of [0, 1, 2]) ps.push(P(cyl(.1, .1, 1.5, 5), '#4a3220', 0, .3, 0, 0, r * 1.05, 1.25));
+  g.add(M(ps)); const tents = M(tn); g.add(tents); const f = new THREE.Mesh(cone(.5, 1.5, 6), new THREE.MeshBasicMaterial({ color: '#ff9a3c' })), l = new THREE.PointLight('#ff9040', 40, 22, 1.7); f.position.y = .95; l.position.y = 1.6; g.add(f, l);
+  u.out = () => { g.remove(f, l); tents.scale.y = .5; }; if (c.done) u.out(); return g;
 }
 
 // ---- structures ----

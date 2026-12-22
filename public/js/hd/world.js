@@ -154,11 +154,11 @@ export function createWorld(scene, renderer, camera) {
   const hemi = new THREE.HemisphereLight('#fff', '#554', .6); hemi.layers.enable(2); add0(sun, sun.target, hemi, pipe.bg); lights.init(add0);
   ground(scene); const TR = trees(scene, nodes, dead), SN = smallNodes(scene, nodes); meadow(scene);
   // ---- cover map ----
-  let structs = null, occT = 0, occDirty = true; const px = OCC / SIZE, mp = x => (x + HALF) * px, blob = (x, z, r, a) => { const g = occX.createRadialGradient(mp(x), mp(z), 0, mp(x), mp(z), r * px); g.addColorStop(0, `rgba(255,0,0,${a})`); g.addColorStop(.55, `rgba(255,0,0,${a * .75})`); g.addColorStop(1, 'rgba(255,0,0,0)'); occX.fillStyle = g; occX.fillRect(mp(x) - r * px, mp(z) - r * px, r * px * 2, r * px * 2); };
+  let structs = null, camps = null, occT = 0, occDirty = true; const px = OCC / SIZE, mp = x => (x + HALF) * px, blob = (x, z, r, a) => { const g = occX.createRadialGradient(mp(x), mp(z), 0, mp(x), mp(z), r * px); g.addColorStop(0, `rgba(255,0,0,${a})`); g.addColorStop(.55, `rgba(255,0,0,${a * .75})`); g.addColorStop(1, 'rgba(255,0,0,0)'); occX.fillStyle = g; occX.fillRect(mp(x) - r * px, mp(z) - r * px, r * px * 2, r * px * 2); };
   const base = document.createElement('canvas'); base.width = base.height = OCC; let baseDirty = true;
   function drawOcc() {
     if (baseDirty) { baseDirty = false; occX.globalCompositeOperation = 'source-over'; occX.fillStyle = '#000'; occX.fillRect(0, 0, OCC, OCC); for (const t of TR.all) if (t.alive) blob(t.n.x, t.n.z, t.h * (t.n.t === 'pine' ? .30 : .40), .62); base.getContext('2d').drawImage(occX.canvas, 0, 0); } else { occX.globalCompositeOperation = 'source-over'; occX.drawImage(base, 0, 0); }
-    if (structs) { occX.globalCompositeOperation = 'lighter'; occX.fillStyle = '#0f0'; for (const s of structs.values()) { const d = STRUCTS[s.t]; if (d.kind === 'foundation') occX.fillRect(mp(s.x - 2.3), mp(s.z - 2.3), 4.6 * px, 4.6 * px); else if (s.t === 'farm_plot') occX.fillRect(mp(s.x - 1.5), mp(s.z - 1.5), 3 * px, 3 * px); else if (d.kind === 'place') { occX.beginPath(); occX.arc(mp(s.x), mp(s.z), ((d.r || .4) + .75) * px, 0, 7); occX.fill(); } } }
+    if (structs) { occX.globalCompositeOperation = 'lighter'; occX.fillStyle = '#0f0'; for (const c of camps?.values() || []) { const q = occX.createRadialGradient(mp(c.x), mp(c.z), 0, mp(c.x), mp(c.z), 10.5 * px); q.addColorStop(0, '#0f0'); q.addColorStop(.7, '#0f0'); q.addColorStop(1, '#000'); occX.fillStyle = q; occX.fillRect(mp(c.x) - 11 * px, mp(c.z) - 11 * px, 22 * px, 22 * px); } occX.fillStyle = '#0f0'; for (const s of structs.values()) { const d = STRUCTS[s.t]; if (d.kind === 'foundation') occX.fillRect(mp(s.x - 2.3), mp(s.z - 2.3), 4.6 * px, 4.6 * px); else if (s.t === 'farm_plot') occX.fillRect(mp(s.x - 1.5), mp(s.z - 1.5), 3 * px, 3 * px); else if (d.kind === 'place') { occX.beginPath(); occX.arc(mp(s.x), mp(s.z), ((d.r || .4) + .75) * px, 0, 7); occX.fill(); } } }
     occTex.needsUpdate = true;
   }
   // ---- drifting specks: pollen by day, fireflies at night, snow in the frost lands ----
@@ -169,7 +169,7 @@ export function createWorld(scene, renderer, camera) {
   const api = {
     nodes, hd: true, stats: { fps: 0, scale: 1 },
     setNode(id, alive) { if (alive) dead.delete(id); else dead.add(id); if (TR.set(id, alive)) { baseDirty = occDirty = true; } else SN.set(id, alive); },
-    structs(m) { structs = m; occDirty = true; },
+    structs(m, cs) { structs = m; camps = cs || camps; occDirty = true; },
     resize(w, h) { W = w; H = h; pipe.size(w * scale, h * scale); },
     perf(dt) { // called once a frame: lowers the drawing resolution when the game runs slowly, raises it again when there is room
       tAcc += dt; nAcc++; if (tAcc < 1) return; const fps = nAcc / tAcc; api.stats.fps = Math.round(fps); tAcc = nAcc = 0; if (navigator.webdriver || document.hidden) return;

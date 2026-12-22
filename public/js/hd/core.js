@@ -22,13 +22,14 @@ async function gz(u) { const r = await fetch(BASE + u); if (!r.ok) throw new Err
 for (const k of ['grass', 'dirt', 'rockc', 'gravel', 'leaf_oak', 'leaf_ash', 'leaf_aspen', 'leaf_pine', 'bark_oak', 'bark_aspen', 'bark_pine', 'rock1_c', 'wood', 'straw', 'stone']) tex(k, true);
 for (const k of ['noise', 'rockn', 'graveln', 'watern', 'bark_oak_n', 'bark_aspen_n', 'bark_pine_n', 'rock1_n', 'wood_n', 'straw_n', 'stone_n', 'cloth_n']) tex(k, false);
 tex('trees_atlas', true, false);
+tex('orc', true, false); tex('orc_n', false, false); tex('orc_m', false, false); for (const k of ['orc', 'orc_n', 'orc_m']) T[k].flipY = false;
 tex('hero', true, false); tex('hero_n', false, false); tex('hero_m', false, false); job(gz('hero.bin.gz').then(r => r.arrayBuffer()).then(b => A.heroBin = b));
 for (const k of ['hero', 'hero_n', 'hero_m']) T[k].flipY = true;
 const image = k => job(new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = BASE + k + '.webp'; }));
 job(gz('trees.bin.gz').then(r => r.arrayBuffer()).then(b => A.treeBin = b)); job(fetch(BASE + 'trees.json').then(r => r.json()).then(j => A.trees = j));
 job(gz('props.json.gz').then(r => r.json()).then(j => A.props = j)); job(gz('beasts.json.gz').then(r => r.json()).then(j => A.beasts = j));
 A.clips = {}; A.glb = {};
-for (const k of ['human', 'fox', 'horse']) job(GL.loadAsync(BASE + 'anim/' + k + '.glb').then(g => { g.scene.traverse(o => { if (o.isMesh) for (const n of ['position', 'normal', 'uv']) { const a = o.geometry.attributes[n]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let j = 0; j < a.itemSize; j++) f[i * a.itemSize + j] = a.getComponent(i, j); o.geometry.setAttribute(n, new THREE.BufferAttribute(f, a.itemSize)); } }); A.glb[k] = g; }));
+for (const k of ['human', 'fox', 'horse', 'orc']) job(GL.loadAsync(BASE + 'anim/' + k + '.glb').then(g => { g.scene.traverse(o => { if (o.isMesh) for (const n of ['position', 'normal', 'uv']) { const a = o.geometry.attributes[n]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let j = 0; j < a.itemSize; j++) f[i * a.itemSize + j] = a.getComponent(i, j); o.geometry.setAttribute(n, new THREE.BufferAttribute(f, a.itemSize)); } }); A.glb[k] = g; }));
 for (const k of ['h_idle', 'h_walk', 'h_run', 'h_sneak', 'h_swim', 'h_chop', 'h_mine', 'h_sword', 'h_spear', 'h_bow', 'h_cast', 'h_hammer', 'h_pick', 'h_punch', 'f_idle', 'f_walk', 'f_run', 'd_idle', 'd_walk', 'd_run']) job(GL.loadAsync(BASE + 'anim/' + k + '.glb').then(g => { const c = g.animations[0]; c.name = k; A.clips[k] = c; }));
 // wood, stone, straw and cloth share one texture array, so a whole building piece is a single draw
 const ARR = ['wood', 'stone', 'straw', 'cloth'], S = 512;

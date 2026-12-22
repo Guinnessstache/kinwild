@@ -20,7 +20,7 @@ Grass ground texture
 Water ripple texture
   three.js examples, MIT License, https://github.com/mrdoob/three.js
 
-The hero (hero.bin.gz, hero.webp, hero_n.webp, hero_m.webp), wood, thatch, stone, cloth and noise textures, and the rabbit, hen, boar, bear and spider
+The orcs (anim/orc.glb, orc.webp, orc_n.webp, orc_m.webp) and their camps, the hero (hero.bin.gz, hero.webp, hero_n.webp, hero_m.webp), wood, thatch, stone, cloth and noise textures, and the rabbit, hen, boar, bear and spider
   Made for Kinwild.
 ----
 MIT License (EZ-Tree: Copyright (c) 2024 Daniel Greenheck; three.js: Copyright (c) 2010-2026 three.js authors)

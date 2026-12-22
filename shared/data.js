@@ -172,6 +172,9 @@ export const ANIMALS = {
   wolf: { n: 'Wolf', hp: 20, walk: 1.8, run: 5.6, sense: 14, mode: 'hunt', dmg: 6, xp: 35, count: 180, minL: 2, biomes: ['forest', 'rock', 'meadow'], drops: [['hide', 1, 2, 1], ['bone', 1, 2, 1], ['fang', 1, 2, .7], ['raw_meat', 1, 1, .5]] },
   spider: { n: 'Giant Spider', hp: 16, walk: 1.6, run: 5.2, sense: 12, mode: 'hunt', dmg: 5, xp: 32, count: 150, minL: 3, biomes: ['forest'], drops: [['spider_silk', 1, 2, 1], ['fang', 1, 1, .3]] },
   bear: { n: 'Bear', hp: 40, walk: 1.4, run: 5.4, sense: 11, mode: 'hunt', dmg: 9, xp: 60, count: 130, minL: 5, biomes: ['forest', 'rock'], drops: [['raw_meat', 3, 5, 1], ['thick_hide', 1, 2, 1], ['bone', 2, 3, 1], ['fang', 1, 2, .5]] },
+  // Orcs live only in camps (server/camps.js), so they have no count of their own. brave = not scared of fire, roam = how far they stray, reach = axe length.
+  orc: { n: 'Orc', hp: 30, walk: 1.2, run: 5, sense: 9, mode: 'hunt', dmg: 5, xp: 75, count: 0, biomes: [], brave: true, roam: 4, reach: 2.6, atk: 1800, tall: 1.1, drops: [['iron_bar', 1, 1, .35], ['coal', 1, 3, .5], ['fang', 1, 2, .6], ['bone', 1, 2, .6], ['cooked_meat', 1, 2, .4]] },
+  orc_chief: { n: 'Orc Chief', hp: 75, walk: 1.1, run: 4.8, sense: 9, mode: 'hunt', dmg: 7, xp: 200, count: 0, biomes: [], brave: true, roam: 2.5, reach: 2.9, atk: 2000, tall: 1.3, drops: [['iron_bar', 2, 4, 1], ['steel_bar', 1, 2, .4], ['fang', 2, 4, 1], ['cooked_meat', 2, 3, 1]] },
 };
 
 export const CROPS = {

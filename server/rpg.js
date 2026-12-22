@@ -167,7 +167,8 @@ const methods = {
   onPerm(p, d) { if (!['me', 'clan', 'party', 'all'].includes(d.v)) return; p.perm = this.perms[p.id] = d.v; this.permDirty = true; p._misc = true; return { ok: 1 }; },
 
   // ---------- world rules ----------
-  covered(n) {             // is a resource node under something that was built?
+  covered(n) {             // is a resource node under something that was built, or inside an orc camp?
+    if (this.campAt(n.x, n.z)) return true;
     for (const s of this.structs.values()) { const k = STRUCTS[s.t].kind, dx = Math.abs(s.x - n.x), dz = Math.abs(s.z - n.z);
       if (k === 'foundation' || k === 'floor' || k === 'stairs' ? dx < 2.5 && dz < 2.5 : k === 'place' ? dx < 1.8 && dz < 1.8 : dx < 1 && dz < 1) return true; }
     return false;

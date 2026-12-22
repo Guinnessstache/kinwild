@@ -74,7 +74,7 @@ function dotTex() {       // soft round glow for particles
   gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
   return (_dot = new THREE.CanvasTexture(c));
 }
-function addFx(u, anchor, type, q, o = {}) {        // a little cloud of particles that move by themselves (see animateCharacter)
+export function addFx(u, anchor, type, q, o = {}) {        // a little cloud of particles that move by themselves (see animateCharacter)
   const n = Math.max(3, Math.round((q >= 3 ? 16 : 7) * (o.mul || 1))), pos = new Float32Array(n * 3), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const mat = new THREE.PointsMaterial({ color: FXC[type] || '#ffffff', map: dotTex(), size: q >= 3 ? .22 : .16, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending });
   const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; anchor.add(pts);
@@ -182,7 +182,7 @@ export function setHeld(char, key) {
   if (def.tool === 'torch') { const fl = new THREE.Mesh(cone(.09, .25, 5), GLOW); fl.position.y = .6; u.hand.add(fl); const l = new THREE.PointLight('#ffb060', 14, 16, 1.6); l.position.y = .7; u.hand.add(l); }
 }
 // particle motion for each effect type (all positions are local to the anchor, so they follow the body or the weapon)
-function stepFx(f, t) {
+export function stepFx(f, t) {
   const { pos, n, seed, cy, r, h } = f;
   for (let i = 0; i < n; i++) {
     const s = seed[i], k = i * 3; let x, y, z;

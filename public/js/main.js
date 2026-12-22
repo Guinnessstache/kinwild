@@ -2,10 +2,21 @@
 import * as THREE from 'three';
 import { ITEMS, NODES, STRUCTS, ANIMALS, SKILLS, CLASSES, ABIL_CD, QUAL, conColor, combatLevel, calcStats, mobName, atkSpd, COST, ABIL_COST, gearKey } from '/shared/data.js';
 import { heightAt, zoneAt, ZONES, SPAWN, HALF, SIZE } from '/shared/terrain.js';
-import * as G from './gfx.js';
 import { createUI } from './ui.js';
 
 const $ = id => document.getElementById(id);
+// ---------- which graphics: 'low' Fast, 'high' Classic, 'hd' Realistic, 'ultra' Realistic Max ----------
+const GFX_NAMES = { low: 'Fast', high: 'Classic', hd: 'Realistic', ultra: 'Realistic Max' };
+function canHD() {        // first visit: realistic only where a real graphics card draws the page
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2'); if (!gl || typeof DecompressionStream === 'undefined') return false;
+    const d = gl.getExtension('WEBGL_debug_renderer_info'), name = d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : ''; gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return !/swiftshader|llvmpipe|software|basic render/i.test(name) && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  } catch { return false; }
+}
+let gfxMode = GFX_NAMES[localStorage.kwGfx] ? localStorage.kwGfx : canHD() ? 'hd' : 'high', G;
+if (gfxMode === 'hd' || gfxMode === 'ultra') try { G = await import('./hd/index.js'); } catch (e) { console.error('Realistic graphics could not start, using Classic', e); gfxMode = 'high'; }
+G ||= await import('./gfx.js'); const HD = !!G.HD;
 const S = window.S = { me: null, id: null, players: new Map(), animals: new Map(), structs: new Map(), dead: new Set(), time: .3, clan: null, invites: [], chest: null, sel: 0, build: null, off: 0, keys: {}, stam: 100, target: null, sneak: false, fishing: false, stock: {}, who: [], party: null, pinv: null, trade: null, tradeAsk: null, voice: new Set(), cd: {}, fly: null, recall: null };
 try { S.view = localStorage.kwView === 'first' ? 'first' : 'third'; } catch { S.view = 'third'; }
 const sock = io({ transports: ['websocket', 'polling'] });
@@ -13,13 +24,14 @@ const emit = (ev, d, cb) => sock.emit(ev, d ?? {}, cb);
 
 // ---------- renderer ----------
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !HD, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .2, 2600);
-const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+let world = null;
+const resize = () => { renderer.setSize(innerWidth, innerHeight, false); world?.resize?.(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
-const world = G.createWorld(scene);
+world = G.createWorld(scene, renderer, camera);
 const cam = { yaw: 2.4, pitch: .38, dist: 7.5 };
 const ring = new THREE.Mesh(new THREE.TorusGeometry(1, .06, 6, 28), new THREE.MeshBasicMaterial({ color: '#fff7c2', transparent: true, opacity: .85, depthTest: false })); ring.rotation.x = Math.PI / 2; ring.visible = false; ring.renderOrder = 5; scene.add(ring);
 
@@ -30,10 +42,10 @@ function nodesNear(x, z, fn) { for (let i = -1; i <= 1; i++) for (let j = -1; j 
 
 // ---------- audio (tiny synth, no files) ----------
 // ---------- settings (kept in this browser) ----------
-const cfg = { vol: 70, music: 50, mute: false, sens: 100, padSens: 100, invY: false, hints: 'auto' };
+const cfg = { fps: false, vol: 70, music: 50, mute: false, sens: 100, padSens: 100, invY: false, hints: 'auto' };
 try { Object.assign(cfg, JSON.parse(localStorage.kwCfg || '{}')); } catch { }
 function setCfg(k, d) {
-  if (k === 'mute' || k === 'invY') cfg[k] = !cfg[k];
+  if (k === 'mute' || k === 'invY' || k === 'fps') cfg[k] = !cfg[k];
   else if (k === 'hints') cfg.hints = { auto: 'kb', kb: 'pad', pad: 'auto' }[cfg.hints] || 'auto';
   else if (k === 'vol' || k === 'music') { cfg[k] = Math.max(0, Math.min(100, cfg[k] + d * 10)); cfg.mute = false; }
   else cfg[k] = Math.max(20, Math.min(300, cfg[k] + d * 20));
@@ -103,14 +115,20 @@ const sound = k => ({ chop: () => beep(140, .09, 'square', .05, -60), pick: () =
 
 // ---------- graphics quality ----------
 let sunLight = null; scene.traverse(o => { if (o.isDirectionalLight) sunLight = o; });
-function applyGfx() { const low = localStorage.kwGfx === 'low'; renderer.setPixelRatio(low ? Math.min(devicePixelRatio, 1) : Math.min(devicePixelRatio, 1.5)); sunLight.castShadow = !low; resize(); }
-function toggleGfx() { localStorage.kwGfx = localStorage.kwGfx === 'low' ? 'high' : 'low'; applyGfx(); ui.toast('Graphics: ' + (localStorage.kwGfx === 'low' ? 'Fast' : 'Pretty')); }
+function applyGfx() { if (HD) { renderer.setPixelRatio(Math.min(devicePixelRatio, gfxMode === 'ultra' ? 1.5 : 1)); return resize(); } const low = gfxMode === 'low'; renderer.setPixelRatio(low ? Math.min(devicePixelRatio, 1) : Math.min(devicePixelRatio, 1.5)); sunLight.castShadow = !low; resize(); }
+function setGfx(m) {        // Fast and Classic swap on the spot; anything realistic needs a reload, and you go straight back in
+  localStorage.kwGfx = m; if (!HD && (m === 'low' || m === 'high')) { gfxMode = m; applyGfx(); ui.toast('Graphics: ' + GFX_NAMES[m]); return; }
+  sessionStorage.kwBack = '1'; location.reload();
+}
+function toggleGfx() { const k = Object.keys(GFX_NAMES); setGfx(k[(k.indexOf(gfxMode) + 1) % k.length]); }
 applyGfx();
 let fpsN = 0, fpsT = 0;       // if the first seconds run slowly, drop to fast graphics once (unless the player chose)
-function fpsWatch(dt) { if (!S.me || localStorage.kwGfx || fpsT < 0) return; fpsN++; fpsT += dt; if (fpsT > 6) { if (fpsN / fpsT < 26 && !navigator.webdriver) { localStorage.kwGfx = 'low'; applyGfx(); ui.toast('Switched to fast graphics for a smoother game (change it in the menu: Esc)'); } fpsT = -1; } }
+let fpsShown = 0, fpsC = 0;
+function fpsReadout(dt) { const e = $('fps'); if (e.hidden === !!cfg.fps) e.hidden = !cfg.fps; if (!cfg.fps) return; fpsShown += dt; fpsC++; if (fpsShown > .5) { e.textContent = `${Math.round(fpsC / fpsShown)} fps · ${GFX_NAMES[gfxMode]}${HD ? ` · ${Math.round(world.stats.scale * 100)}% sharpness` : ''}`; fpsShown = fpsC = 0; } }
+function fpsWatch(dt) { fpsReadout(dt); if (HD) { world.perf(dt); if (world.failed === true) { world.failed = 'handled'; ui.toast('This graphics card has trouble with Realistic graphics. Switching to Classic'); setTimeout(() => setGfx('high'), 1800); } if (S.me && !localStorage.kwGfx && world.slow > 6) { ui.toast('Switching to Classic graphics for a smoother game (change it in the menu: Esc)'); world.slow = -99; setTimeout(() => setGfx('high'), 1500); } return; } if (!S.me || localStorage.kwGfx || fpsT < 0) return; fpsN++; fpsT += dt; if (fpsT > 6) { if (fpsN / fpsT < 26 && !navigator.webdriver) { gfxMode = localStorage.kwGfx = 'low'; applyGfx(); ui.toast('Switched to fast graphics for a smoother game (change it in the menu: Esc)'); } fpsT = -1; } }
 
 // ---------- UI ----------
-const act = { emit, sound, select, startBuild, stations, drawMap, toggleGfx, cfg, setCfg, logout, lock, padUI, recall, voiceToggle, voiceOn: () => voice.on, nextMic, micName: () => micName(), refreshMics: () => refreshMics() };
+const act = { emit, sound, select, startBuild, stations, drawMap, toggleGfx, gfxName: () => GFX_NAMES[gfxMode], cfg, setCfg, logout, lock, padUI, recall, voiceToggle, voiceOn: () => voice.on, nextMic, micName: () => micName(), refreshMics: () => refreshMics() };
 const ui = createUI(S, act);
 
 // ---------- login ----------
@@ -131,6 +149,8 @@ function doLogin(name, pin, token) {
 }
 $('loginForm').onsubmit = e => { e.preventDefault(); doLogin($('lname').value.trim(), $('lpin').value); };
 const qs = new URLSearchParams(location.search);
+$('loading')?.remove();
+if (sessionStorage.kwBack && localStorage.kwName && localStorage.kwToken) { delete sessionStorage.kwBack; doLogin(localStorage.kwName, '', localStorage.kwToken); }
 if (qs.get('name')) doLogin(qs.get('name'), qs.get('pin') || '1234');
 else if (localStorage.kwName && localStorage.kwToken) { $('lpin').placeholder = 'PIN (or just press Play)'; $('lpin').required = false; $('loginForm').onsubmit = e => { e.preventDefault(); const n = $('lname').value.trim(); doLogin(n, $('lpin').value, n === localStorage.kwName ? localStorage.kwToken : null); }; }
 sock.on('kick', m => { alert(m); location.reload(); });
@@ -161,6 +181,7 @@ function addStruct(s) {
 }
 function syncStruct(s) { const u = s.g.userData; if (u.door) u.door.rotation.y = s.d.open ? -1.7 : 0; G.setCrop(s.g, s.d, Date.now() + S.off); }
 function rebuildCol() {
+  world.structs?.(S.structs);
   col.surf = []; col.walls = []; col.circ = []; col.ceil = [];
   for (const s of S.structs.values()) {
     const d = STRUCTS[s.t];
@@ -264,7 +285,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyX') { S.sneak = !S.sneak; ui.toast(S.sneak ? 'Sneaking…' : 'Standing up'); }
   if (e.code === 'KeyQ') ability();
   if (e.code === 'KeyF') recall();
-  if (e.code === 'KeyK' && S.target?.k === 's' && heldDef()?.tool === 'hammer') emit('demolish', { id: S.target.s.id });
+  if (e.code === 'KeyK' && heldDef()?.tool === 'hammer') takeApart();
   if (e.code === 'KeyT') nextPiece();
 });
 addEventListener('keyup', e => { S.keys[e.code] = false; });
@@ -278,8 +299,15 @@ function lock(fresh = true) {
   const again = () => { if (lockTries-- > 0) setTimeout(() => lock(false), 300); };
   try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(again); } catch { again(); }
 }
+// The browser reports the end of a capture late. Opening and quickly closing a panel (picking a piece on the Build page) used to
+// look like an Esc press by then, which quietly cancelled building; so remember when the game itself let the mouse go.
+let selfExit = false;
+if (canLock) { const exit = document.exitPointerLock; document.exitPointerLock = function () { if (document.pointerLockElement) selfExit = true; return exit.call(document); }; }
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === canvas) { lockTries = 0; if (ui.tab) document.exitPointerLock(); return; }      // a late capture must not grab the mouse from an open panel
+  if (selfExit) { selfExit = false; if (!ui.tab && document.activeElement?.tagName !== 'INPUT') lock(); return; }
+  // switched to another window: keep the piece in hand, the next click only takes the mouse back
+  if (!document.hasFocus()) { lockTries = 0; S.keys = {}; S.hold = false; return; }
   // capture ended: if the game did not do it itself (opening a panel or chat), the player pressed Esc
   if (!S.me || ui.tab || document.activeElement?.tagName === 'INPUT' || performance.now() - escT < 400) return;      // (the Esc key press itself was already handled)
   lockLostT = performance.now(); lockTries = 0; S.keys = {};
@@ -290,13 +318,16 @@ canvas.addEventListener('mousedown', e => {
   if (performance.now() - pad.lastT > 1500) S.pad = false;
   if (canLock && document.pointerLockElement !== canvas) { lock(); dragging = true; return; }
   dragging = true;
-  if (e.button === 0) { primary(); S.hold = true; } else if (e.button === 2 && S.build) removeAimed();
+  if (e.button === 0) { primary(); S.hold = true; } else if (e.button === 2) { if (S.build) removeAimed(); else if (heldDef()?.tool === 'hammer') takeApart(); }
 });
 addEventListener('mouseup', () => { dragging = false; S.hold = false; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mousemove', e => { if (document.pointerLockElement === canvas || dragging) { const k = cfg.sens / 100; cam.yaw -= e.movementX * .0026 * k; const [lo, hi] = pitchLim(); cam.pitch = Math.min(hi, Math.max(lo, cam.pitch + e.movementY * .0022 * k * (cfg.invY ? -1 : 1))); } });
 function pitchLim() { return S.fly || S.view === 'first' ? [-1.45, 1.45] : [-.25, 1.35]; }
-addEventListener('wheel', e => { if (!playing() || !e.deltaY) return; if (S.build) cyclePiece(e.deltaY > 0 ? 1 : -1); else select(S.sel + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
+// Smooth-scrolling mice and trackpads send many tiny steps: add them up so one notch is one piece.
+let wheelSum = 0, wheelT = 0;
+function wheelStep(e) { const n = performance.now(), d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY; if (n - wheelT > 250 || Math.sign(d) !== Math.sign(wheelSum)) wheelSum = 0; wheelT = n; wheelSum += d; if (Math.abs(wheelSum) < 50) return false; wheelSum = 0; return true; }
+addEventListener('wheel', e => { if (!playing() || !e.deltaY || !wheelStep(e)) return; if (S.build) cyclePiece(e.deltaY > 0 ? 1 : -1); else select(S.sel + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
 
 // ---------- tab targeting ----------
 // Tab (controller: tap LT) locks onto the nearest monster in front of you; pressing again moves to the next one.
@@ -341,6 +372,7 @@ function afford(kind, n) { if ((S.me[kind] ?? 100) >= n) return true; if (perfor
 function primary() {
   if (S.build) return placeBuild();
   const def = heldDef(), t = S.target;
+  if (def?.tool === 'hammer' && t?.k !== 'a') { S.hold = false; return startBuild(); }        // the hammer builds; taking apart is right-click, so a stray click never costs you a piece
   if (def?.tool === 'bow' && !afford('mp', COST.bow[1])) return;
   if (def?.tool === 'staff' && !afford('mp', COST.staff[1])) return;
   if (t?.k === 'a' && COST[def?.tool]?.[0] === 'en' && !afford('en', COST[def.tool][1])) return;
@@ -357,7 +389,6 @@ function primary() {
   swingAnim();
   if (t?.k === 'a') { emit('swing', { k: 'a', id: t.a.id }); sound('chop'); }
   else if (t?.k === 'n') { if (NODES[t.node.t].pick) { emit('pick', { id: t.node.id }); sound('pick'); } else { emit('swing', { k: 'n', id: t.node.id }); sound('chop'); } }
-  else if (t?.k === 's' && def?.tool === 'hammer') emit('demolish', { id: t.s.id });
   else if (t?.k === 's' && (STRUCTS[t.s.t].door || ['farm_plot', 'chest', 'bed', 'well', 'clan_banner'].includes(t.s.t) || STRUCTS[t.s.t].station) && def?.tool !== 'hammer') useStruct(t.s);
   else emit('swing', {});
 }
@@ -405,12 +436,18 @@ function startBuild(t) {
   if (S.build) { if (S.build.t === t) return; scene.remove(S.build.ghost); Object.assign(S.build, { t, turned: false, v: undefined }); }
   else S.build = { t, r: 0, hit: null };
   S.lastBuild = t; lastPick[catOf(t)] = t;
-  S.build.ghost = G.ghostOf({ t, d: {} }); scene.add(S.build.ghost); buildBar(); lock();
+  S.build.ghost = mkGhost({ t, d: {} }); scene.add(S.build.ghost); buildBar(); lock();
 }
-function ghostShape(v) { const b = S.build; if (!b || b.v === v) return; b.v = v; const pos = b.ghost.position.clone(), rot = b.ghost.rotation.y; scene.remove(b.ghost); b.ghost = G.ghostOf({ t: b.t, d: {}, v }); b.ghost.position.copy(pos); b.ghost.rotation.y = rot; scene.add(b.ghost); }       // gables change shape to fit the roof
+// The preview also shows faintly through whatever covers it (ground, grass, your own character), so it never just disappears.
+function mkGhost(o) {
+  const g = G.ghostOf(o), m = g.userData.gmat, m2 = m.clone(); m2.color = m.color; m2.depthTest = false; m2.opacity = .16;
+  const l = []; g.traverse(q => { if (q.isMesh) l.push(q); }); for (const q of l) { const c = q.clone(false); c.material = m2; c.renderOrder = 4; q.parent.add(c); } return g;
+}
+function ghostShape(v) { const b = S.build; if (!b || b.v === v) return; b.v = v; const pos = b.ghost.position.clone(), rot = b.ghost.rotation.y; scene.remove(b.ghost); b.ghost = mkGhost({ t: b.t, d: {}, v }); b.ghost.position.copy(pos); b.ghost.rotation.y = rot; scene.add(b.ghost); }       // gables change shape to fit the roof
 function stopBuild() { if (!S.build) return; scene.remove(S.build.ghost); S.build = null; S.fly = null; hiBox.visible = false; $('buildbar').hidden = true; ui.hotbar(); $('hotbar').hidden = false; }
 function cyclePiece(dir) { const c = BUILD_CATS[catOf(S.build.t)][2], i = c.indexOf(S.build.t); startBuild(c[(i + dir + c.length) % c.length]); sound('pick'); }
 function pickCat(i) { if (!BUILD_CATS[i]) return; startBuild(lastPick[i]); sound('pick'); }
+function takeApart() { if (S.target?.k !== 's') return; swingAnim(); emit('demolish', { id: S.target.s.id }); sound('chop'); }
 function removeAimed() {
   const s = S.build?.hit?.s; if (!s) return ui.toast('Point the dot at a piece to remove it');
   emit('demolish', { id: s.id }); sound('chop');
@@ -449,6 +486,7 @@ function buildBar() {
 const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const SIDE = r => [DIRS[r][1], -DIRS[r][0]];       // a piece's own +x direction in the world
 const faceDir = () => { const [fx, fz] = fwd(); return Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 1 : 3) : (fz > 0 ? 0 : 2); };
+const taken = (kind, p) => { for (const s of S.structs.values()) if (STRUCTS[s.t].kind === kind && Math.abs(s.x - p.x) < .3 && Math.abs(s.z - p.z) < .3 && Math.abs(s.y - p.y) < .5 && (kind !== 'wall' || s.r === p.r)) return true; return false; };
 const GRID = new Set(['foundation', 'floor', 'slope', 'roof']);
 function placement() {
   const b = S.build, d = STRUCTS[b.t], [fx, fz] = fwd(), hit = b.hit, over = d.kind === 'roof' || d.kind === 'slope' || d.kind === 'floor';
@@ -458,6 +496,9 @@ function placement() {
     if (hit.s && GRID.has(d.kind) && (hk === d.kind || (d.kind === 'roof' && hk === 'slope') || (d.kind === 'slope' && hk === 'roof'))) {
       // aiming at a piece of the same sort adds the next one beside it, on the side nearest the dot
       const ex = hit.p.x - hit.s.x, ez = hit.p.z - hit.s.z; if (Math.abs(ex) > Math.abs(ez)) { ax = hit.s.x + Math.sign(ex) * 4; az = hit.s.z; } else { ax = hit.s.x; az = hit.s.z + Math.sign(ez) * 4; }
+      // in the middle of a finished area the next free square that way is used, instead of one that is already filled
+      const sx = Math.sign(Math.round((ax - hit.s.x) / 4)) * 4, sz = Math.sign(Math.round((az - hit.s.z) / 4)) * 4, full = () => { for (const s of S.structs.values()) if (STRUCTS[s.t].kind === d.kind && Math.abs(s.x - ax) < .3 && Math.abs(s.z - az) < .3 && (d.kind === 'foundation' || Math.abs(s.y - hit.s.y) < .5)) return true; return false; };
+      for (let i = 0; i < 8 && full(); i++) { ax += sx; az += sz; }
       if (d.kind !== 'foundation') hy = hit.s.y;
     } else if (over && hk === 'wall') { const l = Math.hypot(fx, fz) || 1; ax += fx / l * 1.2; az += fz / l * 1.2; }        // looking at a wall top: the piece goes over the room behind it
     else if (d.kind === 'foundation' && hk === 'foundation') { ax -= fx * .5; az -= fz * .5; }
@@ -470,7 +511,10 @@ function placement() {
   const wallTop = () => { let top = -1; for (const s of S.structs.values()) { const sd = STRUCTS[s.t]; if (sd.kind !== 'wall' || sd.gable || sd.h === 2 || s.t === 'fence') continue; if (Math.abs(s.x - cx) > 2.3 || Math.abs(s.z - cz) > 2.3 || Math.abs(s.x - cx) + Math.abs(s.z - cz) > 2.3) continue; const L = Math.round((s.y - base) / 3); if (L >= 0 && L <= 2) top = Math.max(top, L); } return top; };
   const lvAt = (max, off = .25) => Math.max(0, Math.min(max, Math.floor((hy - base + off) / 3)));
   switch (d.kind) {
-    case 'foundation': return { x: cx, y: base, z: cz, r: 0 };
+    case 'foundation': {      // level with the ones around it, but where the hill is higher than that it steps up instead of ending up underground
+      let top = heightAt(cx, cz); for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) top = Math.max(top, heightAt(cx + i, cz + j));
+      const y = bd < .3 || top < base + .05 ? base : base + Math.ceil(top + .1 - base); return { x: cx, y, z: cz, r: 0 };
+    }
     case 'wall': {
       // snap to the square edge nearest the dot
       const ex = Math.round((ax - 2) / 4) * 4 + 2, ez = Math.round((az - 2) / 4) * 4 + 2;
@@ -583,7 +627,7 @@ function promptFor(t) {
   if (t.k === 'a') return `<b style="color:${conColor(t.a.L, myLevel())}">${mobName(ANIMALS[t.a.t].n, t.a.L)} · Lv ${t.a.L}</b><span class="mobhp"><i style="width:${t.a.hp ?? 100}%"></i></span>${K('Click')} ${def?.tool === 'staff' ? 'zap (heals come first)' : 'attack'}`;
   if (t.k === 'n') { const nd = NODES[t.node.t]; if (nd.pick) return `${K('E')} ${nd.verb} ${nd.n}`; const ok = def?.tool === nd.tool; return `${nd.n} — ${K('Click')} ${nd.tool === 'axe' ? (ok ? 'chop' : 'punch for sticks (an axe gets wood)') : (ok ? 'mine' : 'needs a pickaxe')}`; }
   const s = t.s, d = STRUCTS[s.t], own = s.o === S.id ? '' : ` <small>(${s.on})</small>`;
-  if (def?.tool === 'hammer') return `${d.n}${own} — ${K('Click')} take apart`;
+  if (def?.tool === 'hammer') return `${d.n}${own} — ${K('Click')} build · ${pu ? 'then <kbd>Y</kbd>' : '<kbd>Right-click</kbd>'} take apart`;
   if (d.station) return `${K('E')} Use ${d.n}`;
   if (d.door) return `${K('E')} ${s.d.open ? 'Close' : 'Open'} door`;
   if (s.t === 'chest') return `${K('E')} Open chest${own}`;
@@ -844,7 +888,7 @@ function frame() {
     if (S.build) {
       const b = S.build, prev = b.hit?.s; b.hit = buildAim(); const p = placement(); if (STRUCTS[b.t].gable) ghostShape(p.v);
       const g = b.ghost; g.position.set(p.x, p.y, p.z); g.rotation.y = p.r * Math.PI / 2;
-      const d = STRUCTS[b.t], ok = S.me.skills.building.l >= d.lvl && Object.entries(d.cost).every(([k, n]) => ui.count(k) >= n); g.userData.gmat.color.set(ok ? '#7dff8a' : '#ff8a6a');
+      const d = STRUCTS[b.t], ok = S.me.skills.building.l >= d.lvl && Object.entries(d.cost).every(([k, n]) => ui.count(k) >= n); g.userData.gmat.color.set(ok && !taken(d.kind, p) ? '#7dff8a' : '#ff6a4a');
       const hs = b.hit?.s; hiBox.visible = !!hs; if (hs) hiBox.setFromObject(hs.g); if (hs !== prev) buildBar();
     }
     netT += dt; if (netT > .08) { netT = 0; const m = [+me.x.toFixed(2), +me.y.toFixed(2), +me.z.toFixed(2), +me.yaw.toFixed(2), me.mode]; const key = m.join(); if (key !== lastSent) { lastSent = key; sock.volatile.emit('mv', m); } }
@@ -866,7 +910,7 @@ function frame() {
   if (S.me) cam.dist = 7.5;
   updateCamera(dt, focus);
   world.update(S.time, time, focus, camera);
-  renderer.render(scene, camera);
+  if (HD) world.render(camera); else renderer.render(scene, camera);
 }
 frame();
-window.KW = { toggleView, buildAim, me, cam, S, primary, interact, startBuild, placement, select, ui, cfg, music, emit, voice, osk, oskOpen, ability, recall, toggleFly };
+window.KW = { scene, world, camera, G, toggleView, buildAim, me, cam, S, primary, interact, startBuild, placement, select, ui, cfg, music, emit, voice, osk, oskOpen, ability, recall, toggleFly };

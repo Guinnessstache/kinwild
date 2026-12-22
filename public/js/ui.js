@@ -25,7 +25,7 @@ export function createUI(S, act) {
   const buffLine = b => Object.entries(b.st).map(([k, v]) => `+${v}${k === 'hp' ? '' : '%'} ${STAT_N[k]}`).join(', ') + ` for ${Math.round(b.t / 60)} min`;
   const describe = (d, it) => d.pot ? `Potion: refills ${d.pot.mp ? `🔮 ${d.pot.mp} mana` : `⚡ ${d.pot.en} energy`} straight away (one potion every 8 s). Right-click or use it from the action bar` : d.food ? `Food  🍖+${d.food.h}${d.food.t ? `  💧+${d.food.t}` : ''}${d.food.hp ? `  ❤+${d.food.hp}` : ''}${d.buff ? ` · Buff: ${buffLine(d.buff)}` : ''}` : d.heal ? `Heals ❤+${d.heal}` : d.learn ? 'Use it to learn this recipe for good. Scrolls can be traded' : d.bag ? `Wear it for ${d.bag} more bag slots` :
     d.gear ? `${QUAL[it?.q || 0][0]} ${d.slot ? d.mat + ' armor (' + d.slot + ')' : CLASSES[d.tool][0] + ' weapon'} — ${statLine(it)}${d.tool === 'staff' ? '. Left click heals the most hurt player nearby' : ''}` : d.seed ? 'Plant in a farm plot' :
-    d.tool === 'axe' ? 'Chops trees' : d.tool === 'pickaxe' ? 'Mines rock and ore' : d.tool === 'hammer' ? 'Needed to build. Hold it and press K to take things apart' : d.tool === 'hoe' ? 'Lets you place farm plots' : d.tool === 'bow' ? 'Shoots arrows (left click)' : d.tool === 'rod' ? 'Left click facing water to fish' : d.tool === 'water' ? 'Fill at water or a well. Drink it or water crops' : d.tool === 'torch' ? 'Lights the night and keeps hunting wolves away. Right-click (or use it from the action bar) to hold it in your off hand, so your weapon stays out' : d.dmg ? `Weapon — damage ${d.dmg}` : 'Crafting material';
+    d.tool === 'axe' ? 'Chops trees' : d.tool === 'pickaxe' ? 'Mines rock and ore' : d.tool === 'hammer' ? 'Needed to build. Hold it and click to start building, right-click to take things apart' : d.tool === 'hoe' ? 'Lets you place farm plots' : d.tool === 'bow' ? 'Shoots arrows (left click)' : d.tool === 'rod' ? 'Left click facing water to fish' : d.tool === 'water' ? 'Fill at water or a well. Drink it or water crops' : d.tool === 'torch' ? 'Lights the night and keeps hunting wolves away. Right-click (or use it from the action bar) to hold it in your off hand, so your weapon stays out' : d.dmg ? `Weapon — damage ${d.dmg}` : 'Crafting material';
 
   // ---------- HUD ----------
   function hotbar() {
@@ -199,7 +199,7 @@ export function createUI(S, act) {
     <p><kbd>Left click</kbd> use what you hold: swing, chop, mine, shoot, fish, eat, plant</p>
     <p><kbd>E</kbd> pick things up, open chests and doors, drink, harvest, use stations</p>
     <p><kbd>Tab</kbd> target the nearest monster (again for the next one; Shift+Tab back) · <kbd>I</kbd> bag & skills · <kbd>C</kbd> craft · <kbd>B</kbd> build · <kbd>G</kbd> clan · <kbd>M</kbd> map · <kbd>Esc</kbd> menu & settings · <kbd>Enter</kbd> chat</p>
-    <p><kbd>K</kbd> with the hammer in hand: take apart the highlighted piece (half the materials back). Roofs, stairs and floors are offered before the foundation under them; <kbd>T</kbd> steps to the next piece in reach</p>
+    <p>With the hammer in hand: <kbd>Click</kbd> starts building, <kbd>Right-click</kbd> (or <kbd>K</kbd>) takes apart the piece outlined in red (half the materials back)</p>
     <p><b>🎮 Controller:</b> <kbd>Left stick</kbd> move · <kbd>Right stick</kbd> look · <kbd>A</kbd> jump · <kbd>X</kbd> pick up / use · <kbd>RT</kbd> use held item (hold to keep going) · <kbd>LB</kbd> <kbd>RB</kbd> action bar · <kbd>L3</kbd> run · <kbd>LT</kbd> target a monster (hold to sneak) · <kbd>Y</kbd> bag · <kbd>D-pad</kbd> ↑ craft, → build, ← clan, ↓ map · <kbd>Start</kbd> menu · <kbd>R3</kbd> first-person view</p><p><b>🔮 Mana and ⚡ energy:</b> bows and staffs use mana, swords and spears use energy (axes, pickaxes and fists are free). Both refill on their own — gear with Mana Regen or Energy Regen speeds that up — or straight away with a Mana Potion or Energy Tonic, cooked at a campfire.</p><p><b>🎯 Targeting:</b> with a monster targeted your bow arrows fly straight to it (it just has to be in range and not behind a hill), and melee, staff and abilities go to it when you are close enough.</p>
     <p><b>🎮 In menus:</b> <kbd>D-pad</kbd>/<kbd>stick</kbd> move the highlight · <kbd>A</kbd> choose (pick an item, then A on another slot moves it) · <kbd>X</kbd> eat / wear / quick-move · <kbd>LB</kbd> <kbd>RB</kbd> switch tab · <kbd>B</kbd> close. Building: <kbd>RT</kbd> place · <kbd>X</kbd> turn · <kbd>Y</kbd> floor · <kbd>B</kbd> done. An on-screen keyboard opens when you press <kbd>A</kbd> on a text box; <kbd>Back/View</kbd> opens chat.</p>
     <p><kbd>Q</kbd> class ability · <kbd>F</kbd> Return Home (30 min cooldown) · <kbd>P</kbd> players, party, trade and voice · <kbd>V</kbd> first-person / third-person view</p>
@@ -220,7 +220,8 @@ export function createUI(S, act) {
     const step = (k, txt) => `<button class="small" data-act="cfg" data-k="${k}" data-d="-1">−</button><span class="val">${txt}</span><button class="small" data-act="cfg" data-k="${k}" data-d="1">+</button>`;
     return `<div class="menu"><button data-act="resume" class="big">▶ Back to game</button>
       <h3>Settings</h3>
-      ${row('Graphics', `<button data-act="gfx">${localStorage.kwGfx === 'low' ? 'Fast' : 'Pretty'}</button> <small>Fast turns shadows off for slower computers</small>`)}
+      ${row('Graphics', `<button data-act="gfx">${act.gfxName()}</button> <small>Fast, Classic, Realistic or Realistic Max. Realistic needs a good graphics card</small>`)}
+      ${row('Show frame rate', `<button data-act="fps">${act.cfg.fps ? 'On' : 'Off'}</button>`)}
       ${row('Music volume', step('music', c.mute ? 'Muted' : c.music ? c.music + '%' : 'Off'))}
       ${row('Sound effects', step('vol', c.mute ? 'Muted' : c.vol + '%') + ` <button class="small" data-act="cfg" data-k="mute">${c.mute ? 'Unmute all' : 'Mute all'}</button>`)}
       ${row('Mouse look speed', step('sens', c.sens + '%'))}
@@ -270,6 +271,7 @@ export function createUI(S, act) {
     const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const d = b.dataset, cb = r => { clanMsg = r?.err || r?.msg || ''; render(); };
     switch (d.act) {
       case 'gfx': act.toggleGfx(); render(); break;
+      case 'fps': act.setCfg('fps'); render(); break;
       case 'resume': close(); break;
       case 'cfg': act.setCfg(d.k, +d.d || 0); render(); break;
       case 'tab': tab = d.t; render(); $('pbody').scrollTop = 0; break;

@@ -27,6 +27,12 @@ Open http://localhost:3000. With no `DATABASE_URL` set, saves go to JSON files i
 
 Free Render services sleep after about 15 minutes with nobody connected; the first visit afterwards takes up to a minute to wake. Nothing is lost: the world, players and clans are in Neon.
 
+## Graphics levels
+
+Esc > Menu > Graphics switches between **Fast**, **Classic** (the original low-poly look), **Realistic** and **Realistic Max**. Realistic is the default on computers with a real graphics card. It lowers its own drawing resolution when the frame rate drops, and on a first visit it falls back to Classic if that is not enough. "Show frame rate" in the same menu displays fps and the current sharpness.
+
+The realistic renderer is in `public/js/hd/`, its models and textures in `public/hd/` (about 9 MB, credits in `public/hd/CREDITS.txt`). `public/js/gfx.js` is still the Classic look.
+
 ## Settings (environment variables)
 
 | Variable | Default | What it does |
@@ -114,7 +120,7 @@ The "Next step" box walks new players through 19 steps from punching a tree to f
 
 - **New build mode.** Press **B** (controller: D-pad →) to start building. A palette at the bottom shows the pieces: **1–6** pick a type, the **mouse wheel** or **Q/E** (LB/RB) pick a piece. No more menus.
 - **Aim with the dot.** Pieces snap to what the middle of the screen points at. Point at the edge of a foundation, floor or roof piece to add the next one beside it; point at a wall to stack another on top; point at a wall top to put a roof or ceiling over that room.
-- **Right-click removes** the piece outlined in red (controller: Y), anywhere you can see it. You get half the materials back. The hammer also takes apart exactly the piece under the dot with a click.
+- **Right-click removes** the piece outlined in red (controller: Y), anywhere you can see it. You get half the materials back. With the hammer in hand, click starts building and right-click takes apart the piece under the dot.
 - **F flies the camera** while building (controller: R3) and stays on while you switch pieces.
 - **V toggles first-person view** (controller: R3 outside build mode).
 - **Roof ends close themselves.** The last roof slope or ridge in a row gets a triangle end wall automatically, filled down to the wall top on wider houses, so gables are optional.

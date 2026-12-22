@@ -8,9 +8,11 @@ import { Game } from './game.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = express();
+app.use('/hd', express.static(path.join(root, 'public/hd'), { maxAge: '1d' }));       // models and textures for the realistic graphics
 app.use(express.static(path.join(root, 'public')));
 app.use('/shared', express.static(path.join(root, 'shared')));
 app.use('/vendor', express.static(path.join(root, 'node_modules/three/build')));
+app.use('/vendor/addons', express.static(path.join(root, 'node_modules/three/examples/jsm')));
 app.get('/healthz', (_, res) => res.send('ok'));
 
 const server = http.createServer(app);

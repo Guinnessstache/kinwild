@@ -1,7 +1,7 @@
 // Everything visual: low-poly models built from code (no art files), terrain, sky, water, lighting.
 import * as THREE from 'three';
 import { weaponEnchant, armorEnchant } from './enchant.js';
-import { heightAt, moistAt, genNodes, zones2, THEMES, N, SIZE, HALF, rnd } from '/shared/terrain.js';
+import { cityDist, roadDist, heightAt, moistAt, genNodes, zones2, THEMES, N, SIZE, HALF, rnd } from '/shared/terrain.js';
 import { CROPS, STRUCTS, ITEMS } from '/shared/data.js';
 
 export const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, flatShading: true });
@@ -317,6 +317,7 @@ export function ghostOf(s) {
 }
 
 // ---- world ----
+export { makeCity } from './citylow.js';
 export function createWorld(scene) {
   // terrain
   const g = new THREE.PlaneGeometry(SIZE, SIZE, N - 1, N - 1); g.rotateX(-Math.PI / 2);
@@ -330,6 +331,7 @@ export function createWorld(scene) {
       // grass takes its colour from the zone, blended across zone borders so they fade rather than show a line
       const [za, zb, gap] = zones2(x, z), th = THEMES[za.th]; ZC.a.set(th.grass); ZC.b.set(THEMES[zb.th].grass); ZC.a.lerp(ZC.b, .5 - .5 * Math.min(1, gap / 40));
       tc.copy(ZC.a).lerp(C.forest, Math.min(1, Math.max(0, (moistAt(x, z) - th.moist + .08) * 4)) * (za.th === 'frost' || za.th === 'autumn' ? .3 : .7)); if (h < 2.2) tc.lerp(C.sand, (2.2 - h) / .9); if (h > 13) tc.lerp(C.rock, Math.min(1, (h - 13) / 3)); if (h > 24) tc.lerp(C.snow, Math.min(1, (h - 24) / 3)); }
+    if (cityDist(x, z) > 84 && roadDist(x, z) < 3.4) tc.lerp(C.wet, .6);
     const n = .92 + rnd(Math.round(x), Math.round(z), 5) * .16; col[i * 3] = tc.r * n; col[i * 3 + 1] = tc.g * n; col[i * 3 + 2] = tc.b * n;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
@@ -341,7 +343,7 @@ export function createWorld(scene) {
   const CH = 200, VIEW = 380, GRASS_VIEW = 250, nodes = genNodes(), chunks = new Map(), where = [], geos = {};
   const chunkOf = (x, z) => { const cx = Math.floor((x + HALF) / CH), cz = Math.floor((z + HALF) / CH), k = cx * 100 + cz; let c = chunks.get(k);
     if (!c) { chunks.set(k, c = { x: -HALF + (cx + .5) * CH, z: -HALF + (cz + .5) * CH, by: {}, g: new THREE.Group(), gg: new THREE.Group() }); c.g.add(c.gg); } return c; };
-  for (const n of nodes) (chunkOf(n.x, n.z).by[n.t] ||= []).push(n);
+  for (const n of nodes) if (!n.off) (chunkOf(n.x, n.z).by[n.t] ||= []).push(n);
   const mat4 = (n, alive) => _m.compose(_v.set(n.x, n.y - .05, n.z), _q.setFromEuler(_e.set(0, n.ry, 0)), alive ? _s.setScalar(n.s) : _s.set(0, 0, 0));
   for (const c of chunks.values()) {
     for (const t in c.by) {
@@ -350,7 +352,7 @@ export function createWorld(scene) {
     }
     scene.add(c.g);
   }
-  const setNode = (id, alive) => { const [im, i] = where[id]; im.setMatrixAt(i, mat4(nodes[id], alive)); im.instanceMatrix.needsUpdate = true; };
+  const setNode = (id, alive) => { if (!where[id]) return; const [im, i] = where[id]; im.setMatrixAt(i, mat4(nodes[id], alive)); im.instanceMatrix.needsUpdate = true; };
 
   // grass tufts + flowers for a lived-in feel, scattered per chunk too
   const tuft = merge([P(cone(.06, .5, 3), '#8fcc62', 0, .25, 0), P(cone(.05, .4, 3), '#7fbf58', .12, .2, .05, 0, 0, -.3), P(cone(.05, .42, 3), '#9ad36c', -.1, .2, -.06, 0, 0, .3)]);
@@ -361,7 +363,7 @@ export function createWorld(scene) {
     for (const [geo, count, colors] of [[tuft, 780, null], [flower, 200, FLOW]]) {
       const im = new THREE.InstancedMesh(geo, MAT, count); im.receiveShadow = true; let k = 0;
       for (let i = 0; k < count && i < count * 3; i++) {
-        const x = c.x + (rnd(i, seed, 1) - .5) * CH, z = c.z + (rnd(i, seed, 2) - .5) * CH, h = heightAt(x, z); if (h < 1.6 || h > 14) continue;
+        const x = c.x + (rnd(i, seed, 1) - .5) * CH, z = c.z + (rnd(i, seed, 2) - .5) * CH, h = heightAt(x, z); if (h < 1.6 || h > 14 || cityDist(x, z) < 92 || roadDist(x, z) < 2.6) continue;
         im.setMatrixAt(k, _m.compose(_v.set(x, h, z), _q.setFromEuler(_e.set(0, rnd(i, seed, 3) * 6, 0)), _s.setScalar(.8 + rnd(i, seed, 4) * .7)));
         if (colors) im.setColorAt(k, _c.set(colors[i % colors.length])); k++;
       }
@@ -407,5 +409,5 @@ export function createWorld(scene) {
     water.position.y = Math.sin(time * .8) * .04; water.position.x = cam.position.x; water.position.z = cam.position.z;
     return day;
   }
-  return { nodes, setNode, update };
+  return { nodes: nodes.filter(n => !n.off), setNode, update };
 }

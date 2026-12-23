@@ -175,6 +175,8 @@ The "Next step" box walks new players through 19 steps from punching a tree to f
 - **Clans**: create, invite (works for offline players), leader/officer/member roles, clan notice, clan chat, clan colour and tag over names, shared chests/doors/farms/buildings, clan-mates on the map, clan XP and level, clan banner as a shared home point.
 - **Family-friendly rules**: no PvP, nobody else can open or take apart your things unless they are in your clan, and getting knocked out sends you home with all your items.
 
+- **Highspire**: a walled city east of the starting meadow, with seven merchants, an auction house and coins (hunting drops them). Monsters stay out and nobody can build there. Its place is picked once, clear of player buildings, and saved (`server/site.js`). Prices and people are in `shared/city.js`.
+
 ## Tuning the game
 
 Everything is data in `shared/data.js`: items, recipes, node drops and respawn times, animals, crops, building costs, XP curve and the tutorial steps. Change a number, restart the server. The island comes from `SEED` in `shared/terrain.js`; a new seed makes a new island (old buildings would then be in odd places, so wipe the `world` row or `data/world.json` if you change it).

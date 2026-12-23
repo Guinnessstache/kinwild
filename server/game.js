@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import { enchOf, ITEMS, RECIPES, STRUCTS, NODES, ANIMALS, CROPS, SKILLS, QUESTS, STATION_NAMES, xpNeed, DAY_LEN, MAX_LVL, lvlMods, atkSpd, gearKey, COST, MANA_REGEN, ENERGY_REGEN } from '../shared/data.js';
 import { install, stk, distSpawn } from './rpg.js';
 import { installCamps } from './camps.js';
+import { installMarket, START_GOLD } from './market.js';
+import { inCity, floorAt, SAFE_R, NOBUILD_R, CITY_NAME } from '../shared/city.js';
 import { heightAt, biomeAt, genNodes, zoneAt, SPAWN, HALF } from '../shared/terrain.js';
 const EDGE = HALF - 40;      // how far out anything may go
 const CAP = Math.round(Object.values(ANIMALS).reduce((s, d) => s + d.count, 0) * 1.35);     // top-ups around players stop here
@@ -37,9 +39,9 @@ export class Game {
     this.perms = (await this.db.load('perms')) || {};
     for (const st of this.structs.values()) { this.clearNodes(st); if (st.d?.inv) this.fixGear(st.d.inv); }       // nothing grows through floors (also after a map change)
     for (const t in ANIMALS) for (let i = 0; i < ANIMALS[t].count; i++) this.spawnAnimal(t, true);
-    this.initCamps();
+    await this.initMarket(); this.initCamps();
     setInterval(() => this.tick(), 100);
-    setInterval(() => this.slow(), 1000);
+    setInterval(() => this.slow(), 1000); setInterval(() => { try { this.tickMarket(Date.now()); } catch (e) { console.error('market', e); } }, 5000);
     setInterval(() => this.saveAll().catch(e => console.error('save failed', e.message)), 20000);
     console.log(`World ready: ${this.nodes.length} resource nodes, ${this.structs.size} structures, ${this.animals.size} animals, ${this.camps.size} orc camps${PEACEFUL ? ' (peaceful)' : ''}`);
   }
@@ -50,9 +52,10 @@ export class Game {
     if (this.permDirty) { this.permDirty = false; await this.db.save('perms', this.perms); }
     for (const p of this.players.values()) await this.savePlayer(p);
   }
-  savePlayer(p) {
-    const { name, pin, salt, token, x, z, inv, equip, skills, hp, hunger, thirst, look, quest, spawn, done, known, buff, recallAt } = p;
-    return this.db.save('player:' + p.id, { name, pin, salt, token, x, z, inv, equip, skills, hp, hunger, thirst, look, quest, spawn, done, known, buff, recallAt });
+  savePlayer(p) { return this.db.save('player:' + p.id, this.playerDoc(p)); }
+  playerDoc(p) {
+    const { gold, name, pin, salt, token, x, z, inv, equip, skills, hp, hunger, thirst, look, quest, spawn, done, known, buff, recallAt } = p;
+    return { gold, name, pin, salt, token, x, z, inv, equip, skills, hp, hunger, thirst, look, quest, spawn, done, known, buff, recallAt };
   }
 
   // ---------- connection / accounts ----------
@@ -73,7 +76,7 @@ export class Game {
     on('craft', this.onCraft); on('place', this.onPlace); on('demolish', this.onDemolish); on('fish', this.onFish);
     on('chat', this.onChat); on('clan', this.onClan); on('closeChest', p => { p.chest = null; });
     on('ability', this.onAbility); on('heal', this.onHeal); on('recall', this.onRecall); on('perm', this.onPerm); on('party', this.onParty); on('who', this.onWho);
-    on('trade', this.onTrade); on('voice', this.onVoice); on('rtc', this.onRtc); on('stock', this.onStock); on('sort', this.onSort); on('stackNear', this.onStackNear); on('tidy', this.onTidy); on('ping', this.onPing); on('upgrade', this.onUpgrade);
+    on('trade', this.onTrade); on('voice', this.onVoice); on('rtc', this.onRtc); on('stock', this.onStock); on('sort', this.onSort); on('stackNear', this.onStackNear); on('tidy', this.onTidy); on('ping', this.onPing); on('shop', this.onShop); on('auction', this.onAuction); on('upgrade', this.onUpgrade);
     socket.on('disconnect', () => { if (p && this.players.get(p.id) === p) { this.endTrade(p, `${p.name} left`); this.leaveParty(p); if (p.voice) this.io.to('game').emit('voice', { id: p.id, on: false }); this.players.delete(p.id); this.savePlayer(p).catch(() => { }); this.io.to('game').emit('p-', p.id); this.sys(`${p.name} left`); this.refreshClan(p.clan); } });
   }
 
@@ -94,7 +97,7 @@ export class Game {
     if (d.look && typeof d.look === 'object') doc.look = { shirt: clr(d.look.shirt, '#d9534f'), hair: clr(d.look.hair, '#5a3a22'), skin: clr(d.look.skin, '#f1c7a0') };
     doc.look ||= { shirt: '#d9534f', hair: '#5a3a22', skin: '#f1c7a0' };
     for (const k in SKILLS) doc.skills[k] ||= { l: 1, x: 0 };
-    doc.done ||= {}; doc.known ||= {}; doc.equip ||= {};
+    doc.gold ??= START_GOLD; doc.done ||= {}; doc.known ||= {}; doc.equip ||= {};
     if (typeof doc.equip.body === 'string') doc.equip.chest = { id: doc.equip.body, n: 1 }; delete doc.equip.body;      // saves from before armor had slots
     const size = INV + (ITEMS[doc.equip.bag?.id]?.bag || 0); while (doc.inv.length < size) doc.inv.push(null);
     this.fixGear(doc.inv); this.fixGear(Object.values(doc.equip));
@@ -115,7 +118,7 @@ export class Game {
   held(p) { return p.inv[p.sel]; }
   pub(p) { const c = this.clans[p.clan]; return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), r: p.r, look: p.look, tag: c?.tag || '', col: c?.color || '', armor: ITEMS[p.equip.chest?.id]?.mat || '', eq: ['head', 'chest', 'legs', 'offhand'].map(k => gearKey(p.equip[k])), lv: this.plvl(p) }; }
   apub(a) { return { id: a.id, t: a.t, x: r2(a.x), y: r2(a.y), z: r2(a.z), r: a.ang, L: a.L, hp: Math.round(100 * a.hp / a.max) }; }
-  priv(p) { return { name: p.name, x: p.x, y: p.y, z: p.z, inv: p.inv, equip: p.equip, skills: p.skills, hp: p.hp, mp: p.mp ?? 100, en: p.en ?? 100, max: this.maxHp(p), hunger: p.hunger, thirst: p.thirst, quest: p.quest, look: p.look, known: p.known, buff: p.buff || null, recallAt: p.recallAt || 0, perm: p.perm }; }
+  priv(p) { return { gold: p.gold || 0, mail: this.mail[p.id]?.length || 0, name: p.name, x: p.x, y: p.y, z: p.z, inv: p.inv, equip: p.equip, skills: p.skills, hp: p.hp, mp: p.mp ?? 100, en: p.en ?? 100, max: this.maxHp(p), hunger: p.hunger, thirst: p.thirst, quest: p.quest, look: p.look, known: p.known, buff: p.buff || null, recallAt: p.recallAt || 0, perm: p.perm }; }
   spub(s) { return { ...s, d: this.pd(s), on: this.players.get(s.o)?.name || s.on, c: this.clanOf(s.o), cc: this.clans[this.clanOf(s.o)]?.color || '' }; }
   toast(p, m, k = '') { p.socket.emit('toast', { m, k }); }
   sys(m) { this.io.to('game').emit('chat', { ch: 'sys', m }); }
@@ -127,6 +130,7 @@ export class Game {
     if (p._misc) { u.known = p.known; u.buff = p.buff || null; u.recallAt = p.recallAt || 0; u.perm = p.perm; u.max = this.maxHp(p); p._misc = false; }
     if (p._sk) { u.skills = p.skills; u.max = this.maxHp(p); p._sk = false; }
     if (p._vit) { u.hp = p.hp; u.hunger = p.hunger; u.thirst = p.thirst; u.mp = Math.round(p.mp); u.en = Math.round(p.en); p._vit = false; }
+    if (p._gold) { u.gold = p.gold; p._gold = false; }
     if (p._q) { u.quest = p.quest; p._q = false; }
     if (Object.keys(u).length) p.socket.emit('me', u);
   }
@@ -231,7 +235,7 @@ export class Game {
     p.socket.to('game').emit('sw', p.id);
     const it = this.held(p), def = it ? ITEMS[it.id] : null;
     if (d.k === 'n') {
-      const node = this.nodes[d.id]; if (!node || this.dead.has(d.id) || !this.near(p, node, 5)) return;
+      const node = this.nodes[d.id]; if (!node || node.off || this.dead.has(d.id) || !this.near(p, node, 5)) return;
       const nd = NODES[node.t]; if (nd.pick) return;
       if (!def || def.tool !== nd.tool) {
         if (nd.tool === 'axe') { if (Math.random() < 0.6) this.give(p, 'stick', 1); this.xp(p, 'woodcutting', 1); this.fx('hit', node.x, node.y + 1.2, node.z, { c: '#8a5a33' }); }
@@ -255,7 +259,7 @@ export class Game {
   }
   killNode(id, nd) { this.nodeHp.delete(id); this.dead.set(id, Date.now() + nd.respawn * 1000); this.io.to('game').emit('nd', [id, 0]); this.dirty = true; }
   onPick(p, d) {
-    const node = this.nodes[d.id]; if (!node || this.dead.has(d.id) || !this.near(p, node, 5)) return;
+    const node = this.nodes[d.id]; if (!node || node.off || this.dead.has(d.id) || !this.near(p, node, 5)) return;
     const nd = NODES[node.t]; if (!nd.pick) return;
     const bonus = Math.random() < this.lvl(p, nd.skill) * 0.03 ? 1 : 0;
     nd.drops.forEach(([id, a, b, ch], i) => { if (Math.random() < ch) this.give(p, id, ri(a, b) + (i === 0 ? bonus : 0)); });
@@ -282,7 +286,7 @@ export class Game {
     for (let i = 0; i < 30; i++) {
       let x, z; if (near) { const ang = Math.random() * 6.283, r = extra ? 55 + Math.random() * 60 : 60 + Math.random() * 100; x = near.x + Math.cos(ang) * r; z = near.z + Math.sin(ang) * r; if (Math.abs(x) > EDGE - 20 || Math.abs(z) > EDGE - 20) continue; }
       else { x = (Math.random() * 2 - 1) * (EDGE - 20); z = (Math.random() * 2 - 1) * (EDGE - 20); }
-      const zone = zoneAt(x, z); if (!d.biomes.includes(biomeAt(x, z, zone))) continue;
+      const zone = zoneAt(x, z); if (inCity(x, z, NOBUILD_R + 6) || !d.biomes.includes(biomeAt(x, z, zone))) continue;
       const L = zone.lo + Math.floor(Math.random() * (zone.hi - zone.lo + 1)); if (L < (d.minL || 1) || distSpawn(x, z) < 12) continue;      // level comes from the zone it lives in
       if (!anywhere) { let close = false; for (const p of this.players.values()) if (Math.hypot(p.x - x, p.z - z) < 45) close = true; if (close) continue; }
       const max = Math.round(d.hp * (1 + .6 * (L - 1)));
@@ -309,7 +313,7 @@ export class Game {
     this.animals.delete(a.id); this.io.to('game').emit('a-', a.id);
     const lv = this.lvl(p, 'hunting'), more = Math.floor((a.L - 1) / 3);
     for (const [id, lo, hi, ch] of d.drops) if (Math.random() < ch) this.give(p, id, ri(lo, hi) + more + (Math.random() < lv * 0.03 ? 1 : 0));
-    this.loot(a, p);
+    this.loot(a, p); this.coinDrop(a, d, p);
     const xp = d.xp * (1 + .3 * (a.L - 1)) * grey, pt = this.partyOf(p);
     for (const o of pt ? pt.m.map(i => this.players.get(i)).filter(o => o && this.near(p, o, 45)) : [p]) {      // party members nearby all learn from the kill
       this.xp(o, o === p ? sk : this.dmgOf(o)[1], xp * .5); this.xp(o, 'hunting', xp * .5); if (o !== p) this.flush(o);
@@ -342,7 +346,7 @@ export class Game {
     if (hit) { const [dmg, sk] = this.dmgOf(p); this.hitAnimal(hit, dmg * mul, p, sk, { dl: r2(dist / 70), ...(ab ? { big: 1 } : {}) }); }
   }
   tickAnimals(dt) {
-    const now = Date.now(), night = this.isNight(), P = [...this.players.values()];
+    const now = Date.now(), night = this.isNight(), P = [...this.players.values()].filter(p => !inCity(p.x, p.z, SAFE_R));       // people in the city are left alone
     for (const a of this.animals.values()) {
       const d = ANIMALS[a.t]; a.hx ??= a.x; a.hz ??= a.z;
       const home = Math.hypot(a.x - a.hx, a.z - a.hz);
@@ -353,7 +357,7 @@ export class Game {
         continue;
       }
       let np = null, nd = 1e9; for (const p of P) { const q = Math.hypot(p.x - a.x, p.z - a.z); if (q < nd) { nd = q; np = p; } }
-      let tgt = a.target && now < a.until ? this.players.get(a.target) : null; if (!tgt) a.target = null;
+      let tgt = a.target && now < a.until ? this.players.get(a.target) : null; if (tgt && inCity(tgt.x, tgt.z, SAFE_R)) tgt = null; if (!tgt) a.target = null;
       let mode = 'wander';
       if (d.mode === 'flee') { if (tgt || (np && nd < d.sense * (np.a === 3 ? 0.45 : 1))) { mode = 'flee'; tgt = tgt || np; } }
       else if (d.mode === 'defend') { if (tgt) mode = 'chase'; }
@@ -375,7 +379,7 @@ export class Game {
       }
       if (a.spd > 0) {
         const nx = a.x + Math.sin(a.ang) * a.spd * dt, nz = a.z + Math.cos(a.ang) * a.spd * dt;
-        if (heightAt(nx, nz) < 0.4 || Math.abs(nx) > EDGE || Math.abs(nz) > EDGE) { a.ang += 2 + Math.random(); if (mode === 'wander') a.tw = 1.5; }
+        if (heightAt(nx, nz) < 0.4 || (inCity(nx, nz, SAFE_R + 4) && !inCity(a.x, a.z, SAFE_R - 6)) || Math.abs(nx) > EDGE || Math.abs(nz) > EDGE) { a.ang += 2 + Math.random(); if (mode === 'wander') a.tw = 1.5; }
         else { a.x = nx; a.z = nz; a.y = heightAt(nx, nz); }
       }
     }
@@ -476,7 +480,7 @@ export class Game {
     return lv === 'party' && !!p.party && this.players.get(s.o)?.party === p.party;
   }
   onPlace(p, d) {
-    const def = STRUCTS[d.t]; if (!def) return;
+    const def = STRUCTS[d.t]; if (!def) return; if (inCity(d.x, d.z, NOBUILD_R)) return { err: `You can't build in or right next to ${CITY_NAME}` };
     if ([d.x, d.y, d.z].some(v => typeof v !== 'number' || !isFinite(v))) return;
     const x = r2(d.x), y = r2(d.y), z = r2(d.z), r = (d.r | 0) & 3;
     if (Math.hypot(x - p.x, z - p.z) > 45 || Math.abs(y - heightAt(x, z)) > 24 || Math.abs(x) > EDGE || Math.abs(z) > EDGE) return { err: 'Too far away' };
@@ -606,4 +610,4 @@ export class Game {
   }
 }
 function clr(v, def) { return /^#[0-9a-fA-F]{6}$/.test(v) ? v : def; }
-install(Game); installCamps(Game);
+install(Game); installMarket(Game); installCamps(Game);

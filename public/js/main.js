@@ -1,7 +1,9 @@
 // Client: input, third-person controller, networking, and glue between the 3D world and the UI.
 import * as THREE from 'three';
 import { enchOf, ITEMS, NODES, STRUCTS, ANIMALS, SKILLS, CLASSES, ABIL_CD, QUAL, conColor, combatLevel, calcStats, mobName, atkSpd, COST, ABIL_COST, gearKey } from '/shared/data.js';
-import { heightAt, zoneAt, ZONES, SPAWN, HALF, SIZE } from '/shared/terrain.js';
+import { CITY, CITY_NAME, MAP, inCity, floorAt, pushOut, solidAt, toWorld } from '/shared/city.js';
+import { createFolk } from './folk.js';
+import { ROAD, heightAt, zoneAt, ZONES, SPAWN, HALF, SIZE } from '/shared/terrain.js';
 import { createUI } from './ui.js';
 import { li, plain } from './icons.js';
 import { createAudio } from './audio.js';
@@ -65,7 +67,7 @@ function logout() { try { localStorage.removeItem('kwToken'); } catch { } sock.d
 // what is underfoot: a floor's own material, else the ground
 function surfaceAt(x, y, z) {
   for (const q of col.surf) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && Math.abs((q.stairs ? y : q.top) - y) < .35) return q.m || 'wood';
-  const h = heightAt(x, z); if (h < -.12) return 'water'; if (h < 1.3) return 'sand'; if (h > 24 || zoneAt(x, z).th === 'frost') return 'snow'; return h > 14 ? 'stone' : 'grass';
+  if (inCity(x, z)) return 'stone'; const h = heightAt(x, z); if (h < -.12) return 'water'; if (h < 1.3) return 'sand'; if (h > 24 || zoneAt(x, z).th === 'frost') return 'snow'; return h > 14 ? 'stone' : 'grass';
 }
 const audio = createAudio({ S, cam, cfg, heightAt, surfaceAt, waterAt: (x, z) => heightAt(x, z) < -.2, indoors: () => col.ceil.some(c => c.y > me.y + 1 && c.y < me.y + 9 && me.x > c.x0 && me.x < c.x1 && me.z > c.z0 && me.z < c.z1), get me() { return me; } });
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => audio.init(), true);        // browsers only allow sound after the first click or key
@@ -160,7 +162,7 @@ function rebuildCol() {
   for (const c of S.camps.values()) for (const [x, z, r] of c.g.userData.solid || []) col.circ.push({ x: c.x + x, z: c.z + z, r, y0: c.y - 3, y1: c.y + 3 });
 }
 function groundAt(x, z, py) {
-  let h = heightAt(x, z);
+  let h = heightAt(x, z); if (inCity(x, z)) h = Math.max(h, CITY.y + .04 + floorAt(x, z));
   for (const s of col.surf) {
     if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
     const top = s.stairs ? s.y + 3 * Math.min(1, Math.max(0, ((x - s.cx) * s.dx + (z - s.cz) * s.dz) / 4 + .5)) : s.top;
@@ -171,7 +173,7 @@ function groundAt(x, z, py) {
 
 function start(init) {
   S.id = init.id; S.me = init.me; S.time = init.time; S.off = init.now - Date.now(); S.clan = init.clan.clan; S.invites = init.clan.invites;
-  me.x = init.me.x; me.z = init.me.z; me.y = heightAt(me.x, me.z);
+  me.x = init.me.x; me.z = init.me.z; if (inCity(me.x, me.z)) [me.x, me.z] = pushOut(me.x, me.z, CITY.y, .6); me.y = groundAt(me.x, me.z, 99);
   refreshMe({ name: init.me.name, look: init.me.look, armor: ITEMS[init.me.equip.chest?.id]?.mat, eq: ['head', 'chest', 'legs', 'offhand'].map(k => gearKey(init.me.equip[k])), tag: S.clan?.tag, col: S.clan?.color });
   S.party = init.party.party; S.pinv = init.party.inv; S.voice = new Set(init.voice); partyHud();
   for (const id of init.dead) { S.dead.add(id); world.setNode(id, false); }
@@ -196,12 +198,13 @@ sock.on('s', sn => {
   for (const [id, x, y, z, r, a, held] of sn.p) { const p = S.players.get(id); if (p) { p.tx = x; p.ty = y; p.tz = z; p.tr = r; p.a = a; G.setHeld(p.char, held || null); } }
   for (const [id, x, y, z, r, mv] of sn.a) { const a = S.animals.get(id); if (a) { a.tx = x; a.ty = y; a.tz = z; a.tr = r; a.mv = mv; } }
 });
-sock.on('me', u => { Object.assign(S.me, u); if (u.hp != null || u.max) ui.vitals(); if (u.skills) recolor(); if (u.inv || u.skills || u.quest != null || u.known || u.perm) { ui.refresh(); buildBar(); } });
+sock.on('me', u => { Object.assign(S.me, u); if (u.hp != null || u.max) ui.vitals(); if (u.skills) recolor(); if (u.inv || u.gold != null || u.skills || u.quest != null || u.known || u.perm) { ui.refresh(); buildBar(); } });
 const nodeOf = new Map(world.nodes.map(n => [n.id, n]));
 sock.on('nd', ([id, alive]) => { const nd = nodeOf.get(id); if (nd && !alive && S.me) { const tl = NODES[nd.t].tool; if (tl) sound(tl === 'axe' ? 'treefall' : 'rockbreak', { ...at(nd), ref: 8, far: 80, d: .12 }); } alive ? S.dead.delete(id) : S.dead.add(id); world.setNode(id, !!alive); });
 sock.on('st+', s => { if (!S.me) return; addStruct(s); sound(stoneish(s.t) ? 'b_stone' : s.t === 'farm_plot' ? 'dig' : 'b_wood', at(s)); if (s.t === 'campfire' || s.t === 'torch_post') sound('ignite', { ...at(s), d: .3 }); }); sock.on('st-', id => { const s = S.structs.get(id); if (s) { sound(stoneish(s.t) ? 'rockbreak' : 'b_break', at(s)); scene.remove(s.g); S.structs.delete(id); rebuildCol(); refreshCaps(s.x, s.z); if (S.build?.hit?.s === s) S.build.hit = null; } });
 sock.on('st~', u => { const s = S.structs.get(u.id); if (!s) return; if (u.d) { if (STRUCTS[s.t].door && !!u.d.open !== !!s.d.open) sound(u.d.open ? 'door_o' : 'door_c', at(s)); s.d = u.d; } if ('c' in u) { s.c = u.c; if (s.t === 'clan_banner' && u.cc !== s.cc) { s.cc = u.cc; return addStruct(s); } } syncStruct(s); rebuildCol(); });
 sock.on('toast', t => ui.toast(t.m, t.k)); sock.on('chat', c => ui.chat(c));
+sock.on('coins', n => { sound('got', { gap: 60, dry: true, r: 1.35 }); ui.feed(`${li('coins')}+${n} coin${n > 1 ? 's' : ''}`); }); sock.on('mail', n => { S.me.mail = n; });
 sock.on('got', g => { sound('got', { gap: 90, dry: true }); ui.feed(`${ITEMS[g.id].i}+${g.n} <span ${g.q ? `style="color:${QUAL[g.q][1]}"` : ''}>${g.q ? QUAL[g.q][0] + ' ' : ''}${ITEMS[g.id].n}</span>`); });
 sock.on('lvl', l => { ui.toast(`⭐ ${SKILLS[l.sk].n} reached level ${l.l}!`, 'big'); audio.sting('level'); });
 sock.on('questDone', q => { ui.toast('✔ ' + q.t, 'good'); audio.sting('quest'); });
@@ -231,7 +234,8 @@ sock.on('fx', f => {
 sock.on('arrow', a => { if (Math.hypot(a.o[0] - me.x, a.o[2] - me.z) > 1.5) sound('bow', { at: a.o }); sound('arrowhit', { at: [a.o[0] + a.d[0] * a.len, a.o[1] + a.d[1] * a.len, a.o[2] + a.d[2] * a.len], d: a.len / 70 }); fx.arrow(a); });
 
 // ---------- particles & arrows ----------
-const fx = createFx(scene, camera, HD, heightAt);
+const fx = createFx(scene, camera, HD, (x, z) => groundAt(x, z, 99));
+const folk = createFolk(scene, G, S); let city = null; G.makeCity(scene).then(c => { city = c; }).catch(e => { console.error('The city could not be loaded', e); });       // loads in the background while you play
 
 // ---------- input ----------
 const held = () => S.me?.inv[S.sel], heldDef = () => { const it = held(); return it ? ITEMS[it.id] : null; };
@@ -339,6 +343,7 @@ function interact() {
   const t = S.target;
   if (t?.k === 'n') { if (NODES[t.node.t].pick) { emit('pick', { id: t.node.id }); swingAnim(); } else ui.toast(`Left click to ${NODES[t.node.t].tool === 'axe' ? 'chop' : 'mine'}`); }
   else if (t?.k === 's') useStruct(t.s);
+  else if (t?.k === 'npc') ui.openShop(t.o);
   else if (nearWater()) emit('drink', {}, r => { if (r?.ok) { ui.toast('Ahh, fresh water!', 'good'); sound('drink'); } });
 }
 function useStruct(s) {
@@ -355,6 +360,7 @@ function primary() {
   if (def?.tool === 'bow' && !afford('mp', COST.bow[1])) return;
   if (def?.tool === 'staff' && !afford('mp', COST.staff[1])) return;
   if (t?.k === 'a' && COST[def?.tool]?.[0] === 'en' && !afford('en', COST[def.tool][1])) return;
+  if (t?.k === 'npc' && def?.tool !== 'bow') { S.hold = false; return ui.openShop(t.o); }
   if (def?.tool === 'bow') { if (performance.now() - me.lastSwing < atkSpd('bow') * 1000) return; const la = lockInBow(); if (la) return shootAt(la); swingAnim(); sound('bow'); const aim = aimPoint(), from = new THREE.Vector3(me.x, me.y + 1.4, me.z), dist = aim.distanceTo(from); aim.y += .0015 * dist * dist; aim.sub(from).normalize(); return emit('shoot', { dx: aim.x, dy: aim.y, dz: aim.z }); }
   if (def?.tool === 'rod') {
     if (S.fishing || performance.now() - me.lastSwing < 700) return; const [fx, fz] = fwd();
@@ -572,6 +578,7 @@ function findTarget() {
   if (hammer) { const a = buildAim(), s = a?.s; return s ? { k: 's', s, x: s.x, y: s.y, z: s.z, r: 1.2 } : null; }      // the hammer works on exactly the piece under the dot
   const consider = (x, z, reach, obj, bias = 0) => { const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz); if (d > reach) return; const dot = d < .01 ? 1 : (dx * fx + dz * fz) / d; if (dot < .1 && d > 1.4) return; const sc = d - dot * 1.6 + bias; if (sc < bs) { bs = sc; best = obj; } };
   for (const a of S.animals.values()) consider(a.g.position.x, a.g.position.z, (def?.reach || 2.6) + 1, { k: 'a', a, x: a.g.position.x, y: a.g.position.y, z: a.g.position.z, r: .7 }, def?.dmg > 2 ? -1.5 : 0);
+  for (const o of folk.all) if (o.shop) consider(o.x, o.z, 4.4, { k: 'npc', o, x: o.x, y: o.y, z: o.z, r: .7 }, -.8);
   nodesNear(me.x, me.z, n => consider(n.x, n.z, 3.6, { k: 'n', node: n, x: n.x, y: n.y, z: n.z, r: (NODES[n.t].r || .5) * n.s + .25 }));
   // With the hammer every piece in reach is a candidate, and things built on top (roof, stairs, upper floor)
   // are offered before the foundation under them, which sits at the same spot. T / B steps through the rest.
@@ -596,6 +603,7 @@ function promptFor(t) {
   if (!t) return nearWater() ? `${K('E')} Drink` : '';
   if (t.k === 'a') return `<b style="color:${conColor(t.a.L, myLevel())}">${mobName(ANIMALS[t.a.t].n, t.a.L)}, level ${t.a.L}</b><span class="mobhp"><i style="width:${t.a.hp ?? 100}%"></i></span>${K('Click')} ${def?.tool === 'staff' ? 'zap (heals come first)' : 'attack'}`;
   if (t.k === 'n') { const nd = NODES[t.node.t]; if (nd.pick) return `${K('E')} ${nd.verb} ${nd.n}`; const ok = def?.tool === nd.tool; return `${nd.n}&ensp;${K('Click')} ${nd.tool === 'axe' ? (ok ? 'chop' : 'punch for sticks (an axe gets wood)') : (ok ? 'mine' : 'needs a pickaxe')}`; }
+  if (t.k === 'npc') return `<b>${t.o.name}</b>, ${t.o.title}&ensp;${K('E')} ${t.o.shop === 'auction' ? 'Auction house' : 'Trade'}`;
   const s = t.s, d = STRUCTS[s.t], own = s.o === S.id ? '' : ` <small>(${s.on})</small>`;
   if (def?.tool === 'hammer') return `${d.n}${own}&ensp;${K('Click')} build&ensp;${pu ? 'then <kbd>Y</kbd>' : '<kbd>Right-click</kbd>'} take apart`;
   if (d.station) return `${K('E')} Use ${d.n}`;
@@ -620,7 +628,14 @@ const mapImg = (() => { const c = document.createElement('canvas'); c.width = c.
     if (z0 >= 0 && (i * MPP) % 8 < MPP && gi + 1 < n && gj + 1 < n && (g[gj * n + gi + 1] !== z0 && g[gj * n + gi + 1] >= 0) || z0 >= 0 && (j * MPP) % 8 < MPP && gj + 1 < n && g[(gj + 1) * n + gi] !== z0 && g[(gj + 1) * n + gi] >= 0) c3 = c3.map(v => v * .7);
     im.data[o] = c3[0]; im.data[o + 1] = c3[1]; im.data[o + 2] = c3[2]; im.data[o + 3] = 255;
   }
-  x.putImageData(im, 0, 0); return c; })();
+  x.putImageData(im, 0, 0);
+  if (!CITY.none) {           // the city from above: road, walls, towers and squares
+    const m = (a, b) => [(a + HALF) / MPP, (b + HALF) / MPP], at = (a, b) => m(...toWorld(a, b)), disc = (a, b, r, f) => { const [px, py] = at(a, b); x.fillStyle = f; x.beginPath(); x.arc(px, py, r / MPP, 0, 7); x.fill(); };
+    x.strokeStyle = '#8a775a'; x.lineWidth = 1.6; x.beginPath(); ROAD.forEach(([a, b], i) => i ? x.lineTo(...m(a, b)) : x.moveTo(...m(a, b))); x.stroke();
+    disc(0, 0, 90, '#5b554c'); disc(0, 0, 86, '#a59b88'); for (const p of MAP.pl) if (/^(house|shop)/.test(p[0])) { const [px, py] = at(p[1], p[2]); x.save(); x.translate(px, py); x.rotate(-(p[4] + CITY.rot)); x.fillStyle = '#44618f'; x.fillRect(-2.4, -2, 4.8, 4); x.restore(); } disc(0, -52, 17, '#cbbfa6'); disc(59, 0, 12, '#cbbfa6'); disc(-59, 0, 12, '#cbbfa6'); disc(0, 0, 25, '#d8ccb2'); disc(0, 0, 9, '#5f8fd6'); { const [px, py] = at(0, 53); x.save(); x.translate(px, py); x.rotate(-CITY.rot); x.fillStyle = '#e6dfcf'; x.fillRect(-9, -6, 18, 12); x.restore(); disc(0, 55, 7, '#5478ac'); }
+    for (const p of MAP.pl) if (/^(wtower|mtower)/.test(p[0])) disc(p[1], p[2], p[0][0] === 'm' ? 5 : 4, p[0][0] === 'm' ? '#7fb8ff' : '#3f5a88');
+  }
+  return c; })();
 function mapDots(x, toPx, scale) {
   const dot = (wx, wz, c, r) => { const [px, py] = toPx(wx, wz); x.fillStyle = c; x.strokeStyle = 'rgba(8,12,12,.85)'; x.lineWidth = 1.5 * scale; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); x.stroke(); };
   for (const s of S.structs.values()) if ((s.o === S.id || (S.clan && s.c === S.clan.id)) && (s.t === 'bed' || s.t === 'campfire' || s.t === 'clan_banner')) dot(s.x, s.z, s.t === 'clan_banner' ? S.clan?.color || '#fff' : '#e6b566', 3 * scale);
@@ -667,6 +682,7 @@ function drawMap(c) {
   }
   for (const c of S.camps.values()) { if (c.done) continue; const px = (c.x + HALF) * k, py = (c.z + HALF) * k; x.font = `600 ${12 * z1}px "Barlow Condensed", sans-serif`; x.lineWidth = 3 * z1; x.strokeStyle = 'rgba(8,12,12,.85)'; x.strokeText(`Orcs ${c.L}`, px, py + 19 * z1); x.fillStyle = conColor(c.L, lv); x.fillText(`Orcs ${c.L}`, px, py + 19 * z1); }
   x.restore(); mapDots(x, (wx, wz) => [(wx + HALF) * k, (wz + HALF) * k], 1.25 * z1);
+  if (!CITY.none) { const px = (CITY.x + HALF) * k, py = (CITY.z + HALF) * k - 42 * z1; x.font = `600 ${17 * z1}px "Barlow Condensed", sans-serif`; x.textAlign = 'center'; x.lineWidth = 3.5 * z1; x.strokeStyle = 'rgba(8,12,12,.9)'; x.strokeText(CITY_NAME, px, py); x.fillStyle = '#8fd0ff'; x.fillText(CITY_NAME, px, py); }
   for (const p of allPings()) { const px = (p.x + HALF) * k, py = (p.z + HALF) * k; pinShape(x, px, py, 7 * z1, p.c); if (p.n) { x.font = `600 ${12 * z1}px "Barlow Condensed", sans-serif`; x.textAlign = 'center'; x.lineWidth = 3 * z1; x.strokeStyle = 'rgba(8,12,12,.85)'; x.strokeText(p.n, px, py + 12 * z1); x.fillStyle = p.c; x.fillText(p.n, px, py + 12 * z1); } }
 }
 
@@ -823,6 +839,7 @@ function updateMe(dt) {
   for (const c of col.circ) { if (me.y > c.y1 || me.y + 1.7 < c.y0) continue; const R = c.r + .35, dx = nx - c.x, dz = nz - c.z, d = Math.hypot(dx, dz); if (d < R && d > .001) { nx = c.x + dx / d * R; nz = c.z + dz / d * R; } }
   for (const w of col.walls) { if (me.y >= w.y1 - .05 || me.y + 1.7 <= w.y0) continue; const ex = w.x2 - w.x1, ez = w.z2 - w.z1, t = Math.min(1, Math.max(0, ((nx - w.x1) * ex + (nz - w.z1) * ez) / (ex * ex + ez * ez))), qx = w.x1 + ex * t, qz = w.z1 + ez * t, dx = nx - qx, dz = nz - qz, d = Math.hypot(dx, dz); if (d < .42) { if (d > .001) { nx = qx + dx / d * .42; nz = qz + dz / d * .42; } else { nx = me.x; nz = me.z; } } }
   for (const s of col.surf) if (s.solid && nx > s.x0 - .3 && nx < s.x1 + .3 && nz > s.z0 - .3 && nz < s.z1 + .3 && me.y + .8 < s.top && me.y > s.top - 3.4) { nx = me.x; nz = me.z; break; }
+  if (inCity(nx, nz, 100)) [nx, nz] = pushOut(nx, nz, me.y);
   nx = Math.max(-(HALF - 42), Math.min(HALF - 42, nx)); nz = Math.max(-(HALF - 42), Math.min(HALF - 42, nz));
   me.x = nx; me.z = nz;
   const gy = groundAt(nx, nz, me.y);
@@ -862,6 +879,7 @@ function updateCamera(dt, focus) {
   if (S.me) {
     for (const w of col.walls) { if (ty < w.y0 || ty > w.y1 + .6) continue; const ex = w.x2 - w.x1, ez = w.z2 - w.z1, den = dx * ez - dz * ex; if (Math.abs(den) < 1e-6) continue; const s = ((w.x1 - tx) * ez - (w.z1 - tz) * ex) / den, u = ((w.x1 - tx) * dz - (w.z1 - tz) * dx) / den; if (s > 0 && s < d && u >= -.05 && u <= 1.05) d = Math.max(.5, s - .35); }
     if (sy > 0) for (const c of col.ceil) if (c.y > ty && c.y < ty + 6 && tx > c.x0 && tx < c.x1 && tz > c.z0 && tz < c.z1) d = Math.min(d, Math.max(.5, (c.y - .4 - ty) / Math.max(.05, sy)));
+    if (inCity(tx, tz, 105)) for (let t = .5; t < d; t += .35) if (solidAt(tx + dx * t, ty + sy * t, tz + dz * t)) { d = Math.max(.5, t - .45); break; }
     me.char.visible = d > 1.3;
   }
   for (let i = 0; i < 6; i++) { x = tx + Math.sin(cam.yaw) * cp * d; y = ty + Math.sin(cam.pitch) * d; z = tz + Math.cos(cam.yaw) * cp * d; if (y > Math.max(heightAt(x, z), -.2) + .5) break; d *= .8; }
@@ -893,18 +911,18 @@ function frame() {
       const hs = b.hit?.s; hiBox.visible = !!hs; if (hs) hiBox.setFromObject(hs.g); if (hs !== prev) buildBar();
     }
     netT += dt; if (netT > .08) { netT = 0; const m = [+me.x.toFixed(2), +me.y.toFixed(2), +me.z.toFixed(2), +me.yaw.toFixed(2), me.mode]; const key = m.join(); if (key !== lastSent) { lastSent = key; sock.volatile.emit('mv', m); } }
-    stepPings(time);
+    stepPings(time); folk.update(dt, me);
     slowT += dt; if (slowT > .25) {
       slowT = 0; targetFrame(); $('prompt').innerHTML = ui.tab ? '' : promptFor(S.target); ui.stam(); drawMini();
       // zone, class ability and buff readouts
-      const zo = zoneAt(me.x, me.z), zn = zo.name;
-      if (S.zone !== zn) { if (S.zone) audio.sting('zone', .8); if (S.zone) ui.toast(`Entering ${zn} — monsters level ${zo.lo}–${zo.hi}`, zo.lo > myLevel() + 1 ? 'bad' : ''); S.zone = zn; }
+      const zo = zoneAt(me.x, me.z), town = inCity(me.x, me.z, 96), zn = town ? CITY_NAME : zo.name;
+      if (S.zone !== zn) { if (S.zone) audio.sting('zone', .8); if (S.zone && town) ui.toast(`Welcome to ${CITY_NAME}. Monsters stay outside the walls`, 'good'); else if (S.zone) ui.toast(`Entering ${zn} — monsters level ${zo.lo}–${zo.hi}`, zo.lo > myLevel() + 1 ? 'bad' : ''); S.zone = zn; }
       { let c0 = null; for (const c of S.camps.values()) if (!c.done && Math.hypot(c.x - me.x, c.z - me.z) < (S.campNear === c.id ? 75 : 55)) c0 = c; if (c0 && S.campNear !== c0.id) ui.toast(`Orc camp ahead: ${c0.n} orcs, level ${c0.L}`, c0.L > myLevel() + 1 ? 'bad' : ''); S.campNear = c0?.id ?? null; }
       const tool = heldDef()?.tool, cl = CLASSES[tool], cdl = Math.ceil(((S.cd[tool] || 0) - performance.now()) / 1000), bf = S.me.buff && S.me.buff.until > Date.now() + S.off ? S.me.buff : null;
       S.speed = bf ? ITEMS[bf.id].buff.st.speed || 0 : 0;
       $('abil').innerHTML = (cl ? `<div class="${cdl > 0 ? 'cd' : ''}" style="--cd:${Math.min(100, 100 * cdl / ABIL_CD[tool])}%">${cl[2]}${cdl > 0 ? '' : `<kbd>${padUI() ? 'B' : 'Q'}</kbd>`}<small>${cdl > 0 ? cdl : cl[3]}</small></div>` : '') + (bf ? `<div class="buff">${ITEMS[bf.id].i}<small>${Math.ceil((bf.until - Date.now() - S.off) / 60000)} min</small></div>` : '') + (S.recall ? `<div>${li('house')}<small>${Math.ceil((S.recall.t - performance.now()) / 1000)} s</small></div>` : '');
       voiceVolumes();
-      const hr = Math.floor(S.time * 24), mn = Math.floor((S.time * 24 % 1) * 60 / 10) * 10; $('clock').innerHTML = `${zn}<small>${li(S.time > .23 && S.time < .77 ? 'sun' : 'moon')} ${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}, monsters level ${zo.lo}–${zo.hi}</small>`;
+      const hr = Math.floor(S.time * 24), mn = Math.floor((S.time * 24 % 1) * 60 / 10) * 10; $('clock').innerHTML = `${zn}<small>${li(S.time > .23 && S.time < .77 ? 'sun' : 'moon')} ${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}${town ? '' : `, monsters level ${zo.lo}–${zo.hi}`}</small><small class="purse">${li('coins')}${(S.me.gold || 0).toLocaleString('en-US')}${S.me.mail ? ` ${li('mail')}${S.me.mail}` : ''}</small>`;
       const now = Date.now() + S.off; let lights = [];
       for (const s of S.structs.values()) { if (s.t === 'farm_plot') G.setCrop(s.g, s.d, now); if (s.g.userData.light) lights.push(s); }
       lights.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z)).forEach((s, i) => s.g.userData.light.visible = i < 5);
@@ -913,7 +931,7 @@ function frame() {
   if (S.me) cam.dist = 7.5;
   updateCamera(dt, focus); audio.update(dt);
   enchantTime(time); world.update(S.time, time, focus, camera);
-  if (HD) world.render(camera); else renderer.render(scene, camera);
+  city?.update(camera, time); if (HD) world.render(camera); else renderer.render(scene, camera);
 }
 frame();
-window.KW = { scene, world, camera, G, toggleView, buildAim, me, cam, S, primary, interact, startBuild, placement, select, ui, cfg, audio, emit, voice, osk, oskOpen, ability, recall, toggleFly, fx, setPing };
+window.KW = { scene, world, camera, G, toggleView, buildAim, me, cam, S, primary, interact, startBuild, placement, select, ui, cfg, audio, emit, voice, osk, oskOpen, ability, recall, toggleFly, fx, setPing, folk, city: () => city };

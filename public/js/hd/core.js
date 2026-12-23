@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { heightAt, moistAt, zones2, THEMES, N, SIZE, HALF, STEP } from '/shared/terrain.js';
+import { heightAt, moistAt, zones2, THEMES, N, SIZE, HALF, STEP, CITY } from '/shared/terrain.js';
 
 export const Q = (localStorage.kwGfx === 'ultra')
   ? { name: 'ultra', scale: 1, shadow: 4096, shR: 70, near: 48, mid: 130, grass: 1, vol: 14, msaa: 4, refl: .5, lights: 4 }
@@ -57,7 +57,7 @@ export const tint = new Float32Array(N * N * 3), frost = new Float32Array(N * N)
 // r = tree cover, g = cleared ground (floors, farms, camp fires). Redrawn when trees fall or things get built.
 export const OCC = 2048, occC = document.createElement('canvas'); occC.width = occC.height = OCC; export const occX = occC.getContext('2d'); export const occTex = new THREE.CanvasTexture(occC); occTex.flipY = false; occTex.colorSpace = THREE.NoColorSpace; occTex.generateMipmaps = false; occTex.minFilter = THREE.LinearFilter;
 
-export const U = { tNoise: V(T.noise), tH: V(hTex), tMapA: V(T.mapA), tMapB: V(T.mapB), tOcc: V(occTex), uCam: V(v3()), uFwd: V(v3(0, 0, 1)), uPl: V(v3()), uSun: V(v3(0, 1, 0)), uT: V(0), uShF: V(Q.shR), uAmbOcc: V(1), uNight: V(0), uMid: V(Q.mid), uWind: V(1), tArrC: V(T.arrC), tArrN: V(T.arrN) };
+export const U = { tNoise: V(T.noise), tH: V(hTex), tMapA: V(T.mapA), tMapB: V(T.mapB), tOcc: V(occTex), uCam: V(v3()), uFwd: V(v3(0, 0, 1)), uPl: V(v3()), uSun: V(v3(0, 1, 0)), uT: V(0), uShF: V(Q.shR), uAmbOcc: V(1), uNight: V(0), uCity: V(v3(CITY.x, CITY.z, CITY.none ? -1 : 85.2)), uMid: V(Q.mid), uWind: V(1), tArrC: V(T.arrC), tArrN: V(T.arrN) };
 
 export const GLSL_V = `
 varying vec3 vWp;uniform vec3 uCam,uFwd,uPl;uniform float uT,uWind;uniform sampler2D tNoise;

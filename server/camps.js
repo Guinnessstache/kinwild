@@ -3,6 +3,7 @@
 import { ANIMALS, ITEMS } from '../shared/data.js';
 import { heightAt, zoneAt, ZONES, THEMES, HALF } from '../shared/terrain.js';
 import { distSpawn } from './rpg.js';
+import { inCity } from '../shared/city.js';
 
 export const CAMP_R = 11;                                  // how much ground a camp takes up
 const BANDS = [[1, 2, 5], [3, 5, 5], [6, 9, 4]];           // [lowest zone tier, highest, how many camps]: something for every level
@@ -16,7 +17,7 @@ const methods = {
     const used = new Set([...this.camps.values()].map(c => c.zone)), zs = ZONES.filter(z => z.t >= lo && z.t <= hi).sort((a, b) => used.has(a.id) - used.has(b.id) || Math.random() - .5);
     for (const zone of zs) for (let i = 0; i < 60; i++) {
       const x = zone.x + rnd(-150, 150), z = zone.z + rnd(-150, 150), y = heightAt(x, z);
-      if (y < 1.6 || y > THEMES[zone.th].rock || Math.max(Math.abs(x), Math.abs(z)) > HALF - 70 || distSpawn(x, z) < 110 || zoneAt(x, z) !== zone) continue;
+      if (y < 1.6 || y > THEMES[zone.th].rock || Math.max(Math.abs(x), Math.abs(z)) > HALF - 70 || distSpawn(x, z) < 110 || inCity(x, z, 185) || zoneAt(x, z) !== zone) continue;
       let flat = true; for (let a = 0; a < 6.28 && flat; a += .52) for (const r of [5, CAMP_R]) { const h = heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r); if (h < 1 || Math.abs(h - y) > r * .17) { flat = false; break; } }
       if (!flat) continue;
       if ([...this.camps.values()].some(c => hyp(c.x - x, c.z - z) < 120)) continue;

@@ -1,0 +1,2 @@
+# Highspire's buildings
+Needs `pip install bpy numpy pillow`. Run in this order: `tex.py` (materials), `build.py` (pieces), `layout.py` (where everything stands), `export.py` (files the game loads, in `public/hd`). `preview.py city|street|kit` renders pictures. The scripts expect this folder at `/home/claude/city`; change the paths at the top if it is elsewhere. `shared/citymap.js` holds the content of `layout.json`.

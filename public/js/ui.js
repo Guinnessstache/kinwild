@@ -5,6 +5,7 @@ import { li, pic, plain } from './icons.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+import { SHOPS, sellPrice, buyPrice, canSell, CUT, LOT_HOURS, MAX_LOTS } from '/shared/city.js';
 export function createUI(S, act) {
   let tipEl = null, tab = null, pick = null, clanMsg = '', whoSig = '';
   const TABS = [['bag', 'backpack', 'Bag'], ['craft', 'hammer', 'Craft'], ['build', 'house', 'Build'], ['who', 'users', 'Players'], ['clan', 'flag', 'Clan'], ['map', 'map', 'Map'], ['help', 'circle-help', 'Help'], ['menu', 'settings', 'Settings']];
@@ -165,6 +166,43 @@ export function createUI(S, act) {
       <div class="row"><button data-act="tr" class="pri" data-op="ok" ${t.okMe ? 'disabled' : ''}>Accept trade</button><button class="danger" data-act="tr" data-op="cancel">Cancel</button><small style="color:var(--dim)">Both players must accept. Changing an offer clears both accepts.</small></div>
       <h3>Your bag <small>Click an item to offer it</small></h3><div class="grid">${S.me.inv.map((it, i) => slot(t.slots.includes(i) ? null : it, 0, i)).join('')}</div>`;
   }
+  // ---------- merchants and the auction house in Highspire ----------
+  let npc = null, back = [], qty = 1, auc = null, aucAt = 0, aucView = 'all', aucQ = '', lotF = {}, bidF = {};
+  const money = n => `<span class="coin">${li('coins')}${Number(n).toLocaleString('en-US')}</span>`, purse = () => `<span class="purse2">${money(S.me.gold || 0)}</span>`;
+  const KIND = k => { const d = ITEMS[k]; return d.gear || d.slot || d.tool ? 'gear' : d.food || d.heal || d.pot ? 'food' : 'mats'; };
+  function shop() {
+    const n = npc; if (!n) return ''; const list = SHOPS[n.shop], g = S.me.gold || 0, sel = pick && pick.c === 0 ? S.me.inv[pick.s] : null, one = sel ? sellPrice(sel) : 0;
+    return `<div class="shoph"><div><h3>${esc(n.name)} <small>${esc(n.title)}</small></h3></div>${purse()}</div><div class="cols shopc"><div>
+      <div class="row between"><b>For sale</b><span class="seg">${[1, 5, 20].map(q => `<button data-act="qty" data-n="${q}" class="${qty === q ? 'on' : ''}">×${q}</button>`).join('')}</span></div>
+      <div class="wares">${list.map(id => { const d = ITEMS[id], single = !!(d.dur || d.slot || d.gear), q = single ? 1 : qty, c = buyPrice(id) * q, known = d.learn && S.me.known?.[d.learn]; return `<button class="ware ${c > g ? 'poor' : ''}" data-act="buy" data-id="${id}" data-tip="${esc(`<b>${d.n}</b>${describe(d, { id, n: 1 })}${known ? '<small>You already know this recipe</small>' : ''}`)}">${d.i}<span>${d.n}${q > 1 ? ` ×${q}` : ''}${known ? ' <small>known</small>' : ''}</span>${money(c)}</button>`; }).join('')}</div></div>
+      <div><div class="row between"><b>Your bag</b><small class="dim">Click an item to sell it. Shift-click sells the whole stack</small></div><div class="grid eight">${S.me.inv.map((it, i) => slot(it, 0, i, i < 8 ? 'hb' : '')).join('')}</div>
+      <div class="info">${sel ? `${ITEMS[sel.id].i}<div class="grow"><b>${esc(nameOf(sel))}${sel.n > 1 ? ` ×${sel.n}` : ''}</b><small>${canSell(sel) ? `${esc(n.name)} pays ${one} ${one === 1 ? 'coin' : 'coins'}${sel.n > 1 ? ' each' : ''}` : 'Nobody here buys that'}</small></div>${canSell(sel) ? `<button data-act="sell" data-n="1">Sell${sel.n > 1 ? ' one' : ''} ${money(one)}</button>${sel.n > 1 ? `<button class="pri" data-act="sell" data-n="${sel.n}">Sell all ${money(one * sel.n)}</button>` : ''}` : ''}` : '<div class="grow"><small>Merchants pay more for finer quality and less for worn gear. Rare finds often fetch more at the auction house.</small></div>'}</div>
+      ${back.length ? `<h3>Buy back <small>Sold by mistake? Same price</small></h3><div class="wares two">${back.map((b, i) => `<button class="ware ${b.g > g ? 'poor' : ''}" data-act="back" data-i="${i}" data-tip="${esc(tipOf(b.it))}">${ITEMS[b.it.id].i}<span>${esc(nameOf(b.it))}${b.it.n > 1 ? ` ×${b.it.n}` : ''}</span>${money(b.g)}</button>`).join('')}</div>` : ''}</div></div>`;
+  }
+  const left = ms => ms <= 0 ? 'Ending' : ms < 60e3 ? 'Under a minute' : ms < 3600e3 ? `${Math.ceil(ms / 60e3)} min` : `${Math.floor(ms / 3600e3)} h ${Math.floor(ms % 3600e3 / 60e3)} min`;
+  function auction() {
+    if (!auc) return '<p>Opening the auction book…</p>'; const now = auc.now + performance.now() - aucAt, g = S.me.gold || 0, mine = auc.lots.filter(l => l.mine), bids = auc.lots.filter(l => l.top), V = [['all', 'Browse', auc.lots.length], ['bids', 'My bids', bids.length], ['mine', 'My auctions', mine.length], ['sell', 'Sell an item', 0], ['mail', 'Collect', auc.mail.length]];
+    let body = ''; const none = t => `<p class="dim">${t}</p>`;
+    const lot = l => { const q = QUAL[l.it.q || 0][1]; return `<div class="lot" data-tip="${esc(tipOf(l.it))}"><span class="ic">${ITEMS[l.it.id].i}</span><div><b class="nm" ${l.it.q ? `style="color:${q}"` : ''}>${esc(nameOf(l.it))}${l.it.n > 1 ? ` ×${l.it.n}` : ''}</b><small>${l.mine ? 'Your auction' : `From ${esc(l.sn)}`}, ${left(l.end - now).replace(/^./, c => c.toLowerCase())}${l.end - now >= 60e3 ? ' left' : ''}</small></div>
+      <div class="price"><small>${l.bids ? `${l.top ? '<span class="okd">You are winning</span>' : `${l.bids} bid${l.bids > 1 ? 's' : ''}`}` : 'Starting bid'}</small>${money(l.bid)}</div><div class="price"><small>Buy now</small>${l.buy ? money(l.buy) : '<span class="dim">No</span>'}</div>
+      <div class="acts">${l.mine ? (l.bids ? '<small class="dim">Has a bid</small>' : `<button class="small danger" data-act="auc" data-op="cancel" data-id="${l.id}">Take back</button>`) : `${l.top ? '' : `<input id="bid${l.id}" type="number" min="${l.min}" value="${Math.max(l.min, bidF[l.id] || 0)}" aria-label="Your bid"><button class="small" data-act="auc" data-op="bid" data-id="${l.id}" ${g < l.min ? 'disabled' : ''}>Bid</button>`}${l.buy ? `<button class="small pri" data-act="auc" data-op="buy" data-id="${l.id}" ${g + (l.top ? l.bid : 0) < l.buy ? 'disabled' : ''}>Buy now</button>` : ''}`}</div></div>`; };
+    const lots = l => l.sort((a, b) => a.end - b.end).map(lot).join('');
+    if (aucView === 'all') { const f = auc.lots.filter(l => (!aucQ || nameOf(l.it).toLowerCase().includes(aucQ.toLowerCase())) && (!lotF.k || KIND(l.it.id) === lotF.k)); body = `<div class="row"><input id="aucQ" placeholder="Search by name" value="${esc(aucQ)}"><span class="seg">${[['', 'All'], ['gear', 'Gear and tools'], ['food', 'Food and potions'], ['mats', 'Materials and more']].map(([k, n]) => `<button data-act="akind" data-k="${k}" class="${(lotF.k || '') === k ? 'on' : ''}">${n}</button>`).join('')}</span></div>${f.length ? lots(f) : none(auc.lots.length ? 'Nothing matches that.' : 'Nothing is up for auction right now. Be the first: open Sell an item.')}`; }
+    else if (aucView === 'bids') body = bids.length ? lots(bids) : none('You are not winning any auctions. If someone outbids you, your coins come back under Collect.');
+    else if (aucView === 'mine') body = mine.length ? lots(mine) : none('You have nothing up for auction.');
+    else if (aucView === 'mail') body = auc.mail.length ? `${auc.mail.map(m => `<div class="lot mailr"><span class="ic">${m.it ? ITEMS[m.it.id].i : li('coins')}</span><div><b class="nm">${esc(m.why)}</b><small>${m.it ? `${esc(nameOf(m.it))}${m.it.n > 1 ? ` ×${m.it.n}` : ''}` : ''}</small></div>${m.g ? money(m.g) : ''}</div>`).join('')}<div class="row"><button class="pri" data-act="auc" data-op="collect">Collect everything</button></div>` : none('Nothing to collect. Items you win, coins from sales and returned bids wait here for you.');
+    else { const it = pick && pick.c === 0 ? S.me.inv[pick.s] : null, one = it ? sellPrice(it) : 0, n = it ? Math.max(1, Math.min(it.n, lotF.n || it.n)) : 1, sug = Math.max(1, Math.round(one * n * 1.4));
+      body = `<div class="cols shopc"><div><div class="row between"><b>Your bag</b><small class="dim">Pick what to sell</small></div><div class="grid eight">${S.me.inv.map((x, i) => slot(x, 0, i, i < 8 ? 'hb' : '')).join('')}</div></div><div>${it ? `<div class="info">${ITEMS[it.id].i}<div class="grow"><b>${esc(nameOf(it))}</b><small>A merchant would pay ${one * n}</small></div></div>
+        <div class="lotf">${it.n > 1 ? `<label for="lN">How many</label><input id="lN" type="number" min="1" max="${it.n}" value="${n}">` : ''}<label for="lS">Starting bid</label><input id="lS" type="number" min="1" value="${lotF.s || sug}"><label for="lB">Buy now price</label><input id="lB" type="number" min="0" placeholder="None" value="${lotF.b || ''}"><label>Runs for</label><span class="seg">${LOT_HOURS.map(h => `<button data-act="ahours" data-h="${h}" class="${(lotF.h || 24) === h ? 'on' : ''}">${h} h</button>`).join('')}</span></div>
+        <div class="row"><button class="pri" data-act="auc" data-op="list" ${mine.length >= MAX_LOTS ? 'disabled' : ''}>Put up for auction</button></div><p class="dim">The house keeps ${CUT * 100}% of the final price. You can take an item back until someone bids. You have ${mine.length} of ${MAX_LOTS} auctions running.</p>` : none('Pick something from your bag. It leaves your bag when the auction starts and comes back to Collect if nobody buys it.')}</div></div>`; }
+    return `<div class="shoph"><div><h3>Highspire Auction House <small>${esc(npc?.name || '')}</small></h3></div>${purse()}</div><div class="subt">${V.map(([k, n, c]) => `<button data-act="aview" data-k="${k}" class="${aucView === k ? 'on' : ''}">${n}${c ? ` <em>${c}</em>` : ''}</button>`).join('')}</div>${body}`;
+  }
+  const keepForm = () => { const v = k => +($(k)?.value || 0); if ($('lS')) lotF = { ...lotF, n: v('lN'), s: v('lS'), b: v('lB') }; };
+  const aucCb = r => { if (r?.lots) { auc = r; aucAt = performance.now(); S.me.mail = r.mail.length; } if (r?.err) toast(r.err, 'bad'); if (tab === 'auction') render(); return !r?.err && r?.ok; };
+  const loadAuc = () => act.emit('auction', { op: 'view' }, aucCb);
+  setInterval(() => { if (tab === 'auction' && document.activeElement?.tagName !== 'INPUT') loadAuc(); }, 8000);
+  function openShop(o) { if (tab) return; npc = o; if (o.shop === 'auction') { auc = null; aucView = S.me.mail ? 'mail' : 'all'; lotF = {}; open('auction'); loadAuc(); } else { back = []; act.emit('shop', { npc: o.id }, r => { back = r?.back || []; if (tab === 'shop') render(); }); open('shop'); } }
+  function sell(slot, n) { const g0 = S.me.inv[slot]; act.emit('shop', { op: 'sell', npc: npc.id, slot, n }, r => { if (r?.err) return toast(r.err, 'bad'); act.sound('got', { r: 1.35, dry: true }); back = r.back; if (!S.me.inv[slot] || g0?.n <= n) pick = null; render(); }); }
   // what a building piece costs, with what you have, and where to get the first thing you are short of
   const costHtml = cost => ings(cost, count);
   function costHint(d) {
@@ -213,6 +251,7 @@ export function createUI(S, act) {
   const help = () => `<div class="help">
     ${keys('Moving', [['W A S D', 'Move'], ['Shift', 'Run'], ['Space', 'Jump'], ['X', 'Sneak, animals notice you less'], ['Mouse', 'Look around. Click the game first'], ['V', 'First or third person'], ['F', 'Return home, every 30 minutes']])}
     ${keys('Doing things', [['Left_click', 'Use what you hold: swing, chop, mine, shoot, fish, eat, plant'], ['E', 'Pick up, open, drink, harvest, use stations'], ['1 – 8', 'Pick an action bar item, or use the wheel'], ['Tab', 'Target the nearest monster, again for the next'], ['Q', 'Class ability']])}
+    ${keys('Highspire', [['E', 'Talk to a merchant or the auctioneer'], ['Shift-click', 'Sell a whole stack'], ['Right-click', 'Sell a whole stack']])}
     ${keys('Menus', [['I', 'Bag and skills'], ['C', 'Craft'], ['B', 'Build'], ['G', 'Clan'], ['P', 'Players, party, trade, voice'], ['M', 'Map'], ['Enter', 'Chat'], ['Esc', 'Settings'], ['Z', 'Tidy all chests and stations in your house']])}
     ${keys('Building', [['B', 'Start or stop building'], ['1 – 6', 'Pick a type'], ['Wheel', 'Pick a piece, or Q and E'], ['Click', 'Place it where the dot points'], ['Right_click', 'Remove the piece outlined in red, half the materials back'], ['R', 'Turn'], ['F', 'Fly the camera around your house']])}
     ${para('Building tips', 'With the hammer in hand, clicking starts building and right-click takes apart the piece outlined in red.', 'Aim at the edge of a foundation, floor or roof piece to add the next one beside it. Aim at a wall to stack one on top. Roof ends close themselves.')}
@@ -252,9 +291,9 @@ export function createUI(S, act) {
 
   function render() {
     if (!tab) return; if (tipEl && $('pbody').contains(tipEl)) hideTip();
-    $('tabs').innerHTML = (S.trade ? [['trade', 'handshake', 'Trade'], ...TABS] : TABS).map(([k, i, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${li(i)}${n}</button>`).join('');
+    $('tabs').innerHTML = [...(S.trade ? [['trade', 'handshake', 'Trade']] : []), ...(tab === 'shop' ? [['shop', 'store', npc.name]] : tab === 'auction' ? [['auction', 'gavel', 'Auction']] : []), ...TABS].map(([k, i, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${li(i)}${n}</button>`).join('');
     const top = $('pbody').scrollTop;
-    $('pbody').innerHTML = tab === 'bag' ? bag() : tab === 'craft' ? craft() : tab === 'build' ? build() : tab === 'clan' ? clan() : tab === 'map' ? `<canvas id="bigmap" width="1200" height="1200"></canvas><p class="legend"><span><i style="background:#5fd4ff"></i>${act.pingAt() ? 'Your marker. Click it to remove it' : 'Click the map to place a marker'}</span><span><i style="background:#fff"></i>You</span><span><i style="background:#8fe08a"></i>Your party</span><span><i style="background:#d5dad4"></i>Other players, clan-mates in clan color</span><span><i style="background:#e6b566"></i>Your bed and campfires</span><span><i style="background:#c4301f"></i>Orc camps</span></p>` : tab === 'menu' ? menu() : tab === 'who' ? who() : tab === 'trade' ? trade() : help();
+    $('pbody').innerHTML = tab === 'bag' ? bag() : tab === 'craft' ? craft() : tab === 'build' ? build() : tab === 'clan' ? clan() : tab === 'map' ? `<canvas id="bigmap" width="1200" height="1200"></canvas><p class="legend"><span><i style="background:#5fd4ff"></i>${act.pingAt() ? 'Your marker. Click it to remove it' : 'Click the map to place a marker'}</span><span><i style="background:#fff"></i>You</span><span><i style="background:#8fe08a"></i>Your party</span><span><i style="background:#d5dad4"></i>Other players, clan-mates in clan color</span><span><i style="background:#e6b566"></i>Your bed and campfires</span><span><i style="background:#c4301f"></i>Orc camps</span><span><i style="background:#8fd0ff"></i>Highspire: merchants and auctions</span></p>` : tab === 'menu' ? menu() : tab === 'who' ? who() : tab === 'trade' ? trade() : tab === 'shop' ? shop() : tab === 'auction' ? auction() : help();
     $('pbody').scrollTop = top;
     if (tab === 'map') { const c = $('bigmap'); act.drawMap(c); c.onclick = e => { const b = c.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width - .5) * SIZE, z = ((e.clientY - b.top) / b.height - .5) * SIZE, o = act.pingAt(), near = SIZE / b.width * 16; act.ping(o && Math.abs(o.x - x) < near && z - o.z < near * .6 && o.z - z < near * 1.7 ? null : { x: Math.round(x), z: Math.round(z) }); render(); }; }
   }
@@ -268,8 +307,9 @@ export function createUI(S, act) {
   function close() { if (!tab) return; act.sound('ui_close'); hideTip(); if (tab === 'trade' && S.trade) act.emit('trade', { op: 'cancel' }); tab = null; pick = null; $('panel').hidden = true; if (S.chest) { S.chest = null; act.emit('closeChest'); } act.lock(); }
   $('pclose').onclick = close;
   $('tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t && t !== tab) { act.sound(t === 'map' ? 'ui_map' : 'ui_tick'); tab = t; pick = null; enter(t); render(); $('pbody').scrollTop = 0; } });
+  $('pbody').addEventListener('input', e => { const t = e.target; if (t.id === 'aucQ') { aucQ = t.value; const p = t.selectionStart; render(); const n = $('aucQ'); n.focus(); n.setSelectionRange(p, p); } else if (/^bid/.test(t.id)) bidF[t.id.slice(3)] = +t.value; else if (tab === 'auction') keepForm(); });
   $('pbody').addEventListener('contextmenu', e => {
-    e.preventDefault(); const s = e.target.closest('.slot'); if (!s) return; const { c, s: i } = ref(s), it = getIt(c, i); if (!it || c > 2 || tab === 'trade') return;
+    e.preventDefault(); const s = e.target.closest('.slot'); if (!s) return; const { c, s: i } = ref(s), it = getIt(c, i); if (!it || c > 2 || tab === 'trade' || tab === 'auction') return; if (tab === 'shop') { if (c === 0) sell(i, it.n); return; }
     if (c === 2) { const j = S.me.inv.findIndex(x => !x); if (j < 0) toast('Your bag is full', 'bad'); else move({ c, s: i }, { c: 0, s: j }); }
     else if (S.chest) { const dest = c ? S.me.inv : S.chest.inv; let j = dest.findIndex(x => x && x.id === it.id && stk(x) && stk(it) && x.n < 99); if (j < 0) j = dest.findIndex(x => !x); if (j >= 0) act.emit('invMove', { f: [c, i], t: [c ? 0 : 1, j] }); }
     else act.emit('useItem', { slot: i }, r => { if (r?.ok) act.sound(act.useSound(ITEMS[it.id])); });
@@ -279,6 +319,8 @@ export function createUI(S, act) {
     const s = e.target.closest('.slot');
     if (s) { const { c, s: i } = ref(s), it = getIt(c, i);
       if (tab === 'trade') { if (c === 0 && it) act.emit('trade', { op: 'add', slot: i }); else if (c === 3 && it) act.emit('trade', { op: 'remove', i }); return; }
+      if (tab === 'shop' && e.shiftKey) { if (it && c === 0) sell(i, it.n); return; }
+      if (tab === 'auction') { pick = it && c === 0 ? { c, s: i } : null; lotF = { k: lotF.k, h: lotF.h }; return render(); }
       if (e.shiftKey && it && c === 0 && !S.chest) { const j = i < 8 ? quickSlot(S.me.inv, it, 8, S.me.inv.length) : quickSlot(S.me.inv, it, 0, 8); if (j >= 0) act.emit('invMove', { f: [0, i], t: [0, j] }); else toast(i < 8 ? 'Your bag is full' : 'Your action bar is full', 'bad'); pick = null; return render(); }
       // a click only shows what the item is; dragging moves it. With a controller (no dragging) a second press moves the picked item
       if (pick && !e.isTrusted && !(pick.c === c && pick.s === i)) { move(pick, { c, s: i }); pick = null; } else pick = it && !(pick && pick.c === c && pick.s === i) ? { c, s: i } : null;
@@ -289,6 +331,15 @@ export function createUI(S, act) {
       case 'opt': act.setOpt(d.k, d.v === 'true' ? true : d.v === 'false' ? false : d.v); render(); break;
       case 'resume': close(); break;
       case 'cfg': act.setCfg(d.k, +d.d || 0); render(); break;
+      case 'qty': qty = +d.n; render(); break;
+      case 'buy': act.emit('shop', { op: 'buy', npc: npc.id, id: d.id, n: qty }, r => { if (r?.err) toast(r.err, 'bad'); else if (r?.ok) act.sound('got', { dry: true }); }); break;
+      case 'sell': sell(pick.s, +d.n); break;
+      case 'back': act.emit('shop', { op: 'back', npc: npc.id, i: +d.i }, r => { if (r?.err) return toast(r.err, 'bad'); back = r?.back || back; render(); }); break;
+      case 'aview': aucView = d.k; pick = null; render(); $('pbody').scrollTop = 0; break;
+      case 'akind': lotF.k = d.k; render(); break;
+      case 'ahours': keepForm(); lotF.h = +d.h; render(); break;
+      case 'auc': { const o = { op: d.op, id: +d.id }; if (d.op === 'bid') o.amt = +$('bid' + d.id).value; if (d.op === 'list') { if (!pick) break; keepForm(); Object.assign(o, { slot: pick.s, n: lotF.n || 1, start: lotF.s, buy: lotF.b, h: lotF.h || 24 }); if (S.me.inv[pick.s]?.n === 1) o.n = 1; }
+        b.disabled = true; act.emit('auction', o, r => { if (aucCb(r)) { if (d.op === 'list') { pick = null; lotF = { h: lotF.h }; aucView = 'mine'; toast('Your auction has started', 'good'); } else if (d.op === 'bid') { delete bidF[d.id]; toast('You have the highest bid', 'good'); } else if (d.op === 'buy') { toast('Bought. It is waiting under Collect', 'good'); aucView = 'mail'; } else if (d.op === 'cancel') aucView = 'mail'; act.sound('got', { dry: true }); render(); } }); break; }
       case 'tab': tab = d.t; render(); $('pbody').scrollTop = 0; break;
       case 'logout': act.logout(); break;
       case 'use': { const di = ITEMS[S.me.inv[pick.s]?.id]; act.emit('useItem', { slot: pick.s }, r => { if (r?.ok) act.sound(act.useSound(di)); }); } pick = null; break;
@@ -325,7 +376,7 @@ export function createUI(S, act) {
   $('panel').addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') e.stopPropagation(); });
 
   return {
-    open, close, render, toast, stam, feed, chat, hotbar, vitals, quest, numKey, costHtml, costHint, sendChat, count,
+    open, openShop, close, render, toast, stam, feed, chat, hotbar, vitals, quest, numKey, costHtml, costHint, sendChat, count,
     get tab() { return tab; },
     refresh() { if (drag) return; hotbar(); quest(); const a = document.activeElement; if (tab && tab !== 'map' && !(a && a.tagName === 'INPUT' && $('panel').contains(a))) render(); },
   };

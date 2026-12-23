@@ -1,6 +1,7 @@
 // Realistic graphics: the land and everything growing on it. Heights are exactly the game's, so nothing floats or sinks.
 import * as THREE from 'three';
-import { heightAt, genNodes, zones2, THEMES, zoneAt, N, SIZE, HALF, STEP, rnd } from '/shared/terrain.js';
+import { MAP, toWorld } from '/shared/city.js';
+import { CITY, ROAD, heightAt, genNodes, zones2, THEMES, zoneAt, N, SIZE, HALF, STEP, rnd } from '/shared/terrain.js';
 import { STRUCTS } from '/shared/data.js';
 import { Q, V, v3, C, sm, T, A, U, patch, depthOf, FADE, tint, frost, forest, slope, OCC, occX, occTex } from './core.js';
 import { Pipeline, mood } from './pipeline.js';
@@ -17,10 +18,11 @@ function ground(scene) {
   patch(mat, { key: 'ground', u: { tG: V(T.grass), tD: V(T.dirt), tRk: V(T.rockc), tRkN: V(T.rockn), tGr: V(T.gravel), tGrN: V(T.graveln) },
     vh: 'attribute vec4 spl;varying vec4 vS;varying vec3 vN0;', vb: 'vS=spl;vN0=normal;',
     vw: `{float d=distance(wq.xz,uCam.xz),m=smoothstep(12.,24.,position.y)*smoothstep(110.,340.,d);vec2 q=position.xz;float a=1.-abs(textureLod(tNoise,q*.0045,0.).r*2.-1.),b=1.-abs(textureLod(tNoise,q*.016+.3,0.).g*2.-1.);wq.y+=kwLift(position.y,d)+m*((a-.5)*26.+(b-.5)*13.);}`,
-    fh: `varying vec4 vS;varying vec3 vN0;uniform sampler2D tG,tD,tRk,tRkN,tGr,tGrN;float gR;vec3 gN,nW;
+    fh: `uniform vec3 uCity;varying vec4 vS;varying vec3 vN0;uniform sampler2D tG,tD,tRk,tRkN,tGr,tGrN;float gR;vec3 gN,nW;
     vec3 T3(sampler2D t,vec3 p,vec3 w){return texture2D(t,p.zy).rgb*w.x+texture2D(t,p.xz).rgb*w.y+texture2D(t,p.xy).rgb*w.z;}
     vec3 N3(sampler2D t,vec3 p,vec3 w){vec3 a=texture2D(t,p.zy).xyz*2.-1.,b=texture2D(t,p.xz).xyz*2.-1.,c=texture2D(t,p.xy).xyz*2.-1.;return vec3(0.,a.y,a.x)*w.x+vec3(b.x,0.,b.y)*w.y+vec3(c.x,c.y,0.)*w.z;}`,
     fc: `
+    if(distance(vWp.xz,uCity.xy)<uCity.z)discard;      // the city lays its own streets
     float D=distance(vWp,uCam);vec3 gn0=normalize(cross(dFdx(vWp),dFdy(vWp)));if(gn0.y<0.)gn0=-gn0;nW=normalize(mix(normalize(vN0),gn0,smoothstep(120.,260.,D)*step(12.,vWp.y)*.8));vec3 tw=pow(abs(nW),vec3(4.));tw/=tw.x+tw.y+tw.z;vec2 p=vWp.xz;
     vec3 mac=texture2D(tNoise,p*.011).rgb,mid=texture2D(tNoise,p*.057+.4).rgb,fin=texture2D(tNoise,p*.31).rgb;vec2 oc=kwOcc(p);
     vec3 ga=texture2D(tG,p*.23).rgb*.6+texture2D(tG,p*.071+.3).rgb*.4;float gl=dot(ga,vec3(.333))/.105;
@@ -145,19 +147,20 @@ function smallNodes(scene, nodes) {
 // ---------- the world object the game talks to ----------
 export function createWorld(scene, renderer, camera) {
   renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
-  const nodes = genNodes(), pipe = new Pipeline(renderer), dead = new Set();
+  const nodes = genNodes().filter(n => !n.off), pipe = new Pipeline(renderer), dead = new Set();
   renderer.debug.onShaderError = (gl, prog, vs, fs) => { console.error('Kinwild shader problem:', (gl.getProgramInfoLog(prog) || '').slice(0, 600), (gl.getShaderInfoLog(vs) || '').slice(0, 600), (gl.getShaderInfoLog(fs) || '').slice(0, 600)); api.failed = true; };
   // things without lighting (labels, markers, sparks) are drawn after the water and mist, on their own layer
   const add0 = scene.add.bind(scene), classify = o => { const m = o.material; if (m && !Array.isArray(m) && (o.isSprite || o.isPoints || o.isLine || (m.transparent && !m.userData.solid) || (m.isMeshBasicMaterial && !m.userData.solid && m.colorWrite))) o.layers.set(1); };
   scene.add = (...o) => { for (const q of o) q.traverse(classify); return add0(...o); };
   const sun = new THREE.DirectionalLight('#fff', 5); sun.castShadow = true; sun.shadow.mapSize.set(Q.shadow, Q.shadow); Object.assign(sun.shadow.camera, { left: -Q.shR, right: Q.shR, top: Q.shR, bottom: -Q.shR, near: 5, far: 420 }); sun.shadow.bias = -.0003; sun.shadow.normalBias = .06; sun.shadow.radius = 1.7; sun.layers.enable(2);
   const hemi = new THREE.HemisphereLight('#fff', '#554', .6); hemi.layers.enable(2); add0(sun, sun.target, hemi, pipe.bg); lights.init(add0);
-  ground(scene); const TR = trees(scene, nodes, dead), SN = smallNodes(scene, nodes); meadow(scene);
+  ground(scene); const TR = trees(scene, CITY.none ? nodes : [...nodes, ...MAP.trees.map(([x, y, s, z = 0], i) => { const [wx, wz] = toWorld(x, y); return { id: -1 - i, t: i % 3 ? 'birch' : 'oak', x: wx, z: wz, y: CITY.y + z + .72, s, ry: i * 1.9 }; })], dead), SN = smallNodes(scene, nodes); meadow(scene);
   // ---- cover map ----
   let structs = null, camps = null, occT = 0, occDirty = true; const px = OCC / SIZE, mp = x => (x + HALF) * px, blob = (x, z, r, a) => { const g = occX.createRadialGradient(mp(x), mp(z), 0, mp(x), mp(z), r * px); g.addColorStop(0, `rgba(255,0,0,${a})`); g.addColorStop(.55, `rgba(255,0,0,${a * .75})`); g.addColorStop(1, 'rgba(255,0,0,0)'); occX.fillStyle = g; occX.fillRect(mp(x) - r * px, mp(z) - r * px, r * px * 2, r * px * 2); };
   const base = document.createElement('canvas'); base.width = base.height = OCC; let baseDirty = true;
   function drawOcc() {
     if (baseDirty) { baseDirty = false; occX.globalCompositeOperation = 'source-over'; occX.fillStyle = '#000'; occX.fillRect(0, 0, OCC, OCC); for (const t of TR.all) if (t.alive) blob(t.n.x, t.n.z, t.h * (t.n.t === 'pine' ? .30 : .40), .62); base.getContext('2d').drawImage(occX.canvas, 0, 0); } else { occX.globalCompositeOperation = 'source-over'; occX.drawImage(base, 0, 0); }
+    if (!CITY.none) { occX.globalCompositeOperation = 'lighter'; occX.fillStyle = '#0f0'; occX.beginPath(); occX.arc(mp(CITY.x), mp(CITY.z), 91 * px, 0, 7); occX.fill(); occX.strokeStyle = '#0a0'; occX.lineCap = 'round'; for (let i = 1; i < ROAD.length; i++) { const e = Math.min(1, (ROAD.length - i) / 14); occX.lineWidth = (4.6 - 1.2 * (1 - e)) * px; occX.strokeStyle = `rgb(0,${Math.round(230 * e)},0)`; occX.beginPath(); occX.moveTo(mp(ROAD[i - 1][0]), mp(ROAD[i - 1][1])); occX.lineTo(mp(ROAD[i][0]), mp(ROAD[i][1])); occX.stroke(); } }
     if (structs) { occX.globalCompositeOperation = 'lighter'; occX.fillStyle = '#0f0'; for (const c of camps?.values() || []) { const q = occX.createRadialGradient(mp(c.x), mp(c.z), 0, mp(c.x), mp(c.z), 10.5 * px); q.addColorStop(0, '#0f0'); q.addColorStop(.7, '#0f0'); q.addColorStop(1, '#000'); occX.fillStyle = q; occX.fillRect(mp(c.x) - 11 * px, mp(c.z) - 11 * px, 22 * px, 22 * px); } occX.fillStyle = '#0f0'; for (const s of structs.values()) { const d = STRUCTS[s.t]; if (d.kind === 'foundation') occX.fillRect(mp(s.x - 2.3), mp(s.z - 2.3), 4.6 * px, 4.6 * px); else if (s.t === 'farm_plot') occX.fillRect(mp(s.x - 1.5), mp(s.z - 1.5), 3 * px, 3 * px); else if (d.kind === 'place') { occX.beginPath(); occX.arc(mp(s.x), mp(s.z), ((d.r || .4) + .75) * px, 0, 7); occX.fill(); } } }
     occTex.needsUpdate = true;
   }

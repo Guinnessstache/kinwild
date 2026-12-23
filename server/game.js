@@ -1,6 +1,6 @@
 // Authoritative game simulation: everything that matters (items, skills, world state) is decided here.
 import crypto from 'crypto';
-import { ITEMS, RECIPES, STRUCTS, NODES, ANIMALS, CROPS, SKILLS, QUESTS, STATION_NAMES, xpNeed, DAY_LEN, MAX_LVL, lvlMods, atkSpd, gearKey, COST, MANA_REGEN, ENERGY_REGEN } from '../shared/data.js';
+import { enchOf, ITEMS, RECIPES, STRUCTS, NODES, ANIMALS, CROPS, SKILLS, QUESTS, STATION_NAMES, xpNeed, DAY_LEN, MAX_LVL, lvlMods, atkSpd, gearKey, COST, MANA_REGEN, ENERGY_REGEN } from '../shared/data.js';
 import { install, stk, distSpawn } from './rpg.js';
 import { installCamps } from './camps.js';
 import { heightAt, biomeAt, genNodes, zoneAt, SPAWN, HALF } from '../shared/terrain.js';
@@ -73,7 +73,7 @@ export class Game {
     on('craft', this.onCraft); on('place', this.onPlace); on('demolish', this.onDemolish); on('fish', this.onFish);
     on('chat', this.onChat); on('clan', this.onClan); on('closeChest', p => { p.chest = null; });
     on('ability', this.onAbility); on('heal', this.onHeal); on('recall', this.onRecall); on('perm', this.onPerm); on('party', this.onParty); on('who', this.onWho);
-    on('trade', this.onTrade); on('voice', this.onVoice); on('rtc', this.onRtc); on('stock', this.onStock); on('sort', this.onSort); on('stackNear', this.onStackNear); on('tidy', this.onTidy); on('upgrade', this.onUpgrade);
+    on('trade', this.onTrade); on('voice', this.onVoice); on('rtc', this.onRtc); on('stock', this.onStock); on('sort', this.onSort); on('stackNear', this.onStackNear); on('tidy', this.onTidy); on('ping', this.onPing); on('upgrade', this.onUpgrade);
     socket.on('disconnect', () => { if (p && this.players.get(p.id) === p) { this.endTrade(p, `${p.name} left`); this.leaveParty(p); if (p.voice) this.io.to('game').emit('voice', { id: p.id, on: false }); this.players.delete(p.id); this.savePlayer(p).catch(() => { }); this.io.to('game').emit('p-', p.id); this.sys(`${p.name} left`); this.refreshClan(p.clan); } });
   }
 
@@ -179,8 +179,12 @@ export class Game {
     if (!Array.isArray(d) || d.some(v => typeof v !== 'number' || !isFinite(v))) return;
     p.x = Math.max(-EDGE, Math.min(EDGE, d[0])); p.y = d[1]; p.z = Math.max(-EDGE, Math.min(EDGE, d[2])); p.r = r2(d[3]); p.a = d[4] | 0;
   }
-  hurt(p, dmg, why) {
-    const st = this.stats(p), took = dmg * (1 - st.arm / 100) * (Date.now() < (p.guard || 0) ? .5 : 1);
+  hurt(p, dmg, why, by) {
+    const st = this.stats(p);
+    if (by && st.block && Math.random() * 100 < st.block) {          // the shield takes the whole hit
+      const dx = by.x - p.x, dz = by.z - p.z, l = Math.hypot(dx, dz) || 1; this.xp(p, 'defense', dmg * .3); return this.fx('block', p.x + dx / l * .6, p.y + 1.2, p.z + dz / l * .6, { id: p.id, dx: r2(dx / l), dz: r2(dz / l), e: enchOf(p.equip.offhand) });
+    }
+    const took = dmg * (1 - st.arm / 100) * (Date.now() < (p.guard || 0) ? .5 : 1);
     p.hp -= took; p._vit = true; this.xp(p, 'defense', took * .6);
     p.socket.emit('hurt', {});
     if (p.hp <= 0) this.die(p, why);
@@ -224,7 +228,7 @@ export class Game {
   near(p, o, d) { return Math.hypot(p.x - o.x, p.z - o.z) <= d; }
   onSwing(p, d) {
     const now = Date.now(); if (now - p.lastSwing < 350) return; p.lastSwing = now;
-    p.socket.to('game').volatile.emit('sw', p.id);
+    p.socket.to('game').emit('sw', p.id);
     const it = this.held(p), def = it ? ITEMS[it.id] : null;
     if (d.k === 'n') {
       const node = this.nodes[d.id]; if (!node || this.dead.has(d.id) || !this.near(p, node, 5)) return;
@@ -292,11 +296,12 @@ export class Game {
   nearFire(p) {
     if (p.equip?.offhand?.id === 'torch' || this.held(p)?.id === 'torch') return true;       // a lit torch keeps hunting wolves away, like the help says
     for (const s of this.structs.values()) if ((s.t === 'campfire' || s.t === 'torch_post') && Math.hypot(s.x - p.x, s.z - p.z) < 12) return true; return false; }
-  hitAnimal(a, dmg, p, sk = 'melee') {
+  // o.dl = seconds until the arrow or bolt gets there (so the splash waits for it), o.big = an ability
+  hitAnimal(a, dmg, p, sk = 'melee', o = {}) {
     const d = ANIMALS[a.t], now = Date.now();
     if (a.ret) { this.fx('hit', a.x, a.y + .6, a.z, { c: '#bbbbbb' }); return this.toast(p, 'It is running home — it can’t be hurt until it gets there'); }      // evading
     dmg *= lvlMods(a.L - this.plvl(p)).youHit; a.hp -= dmg; if (a.camp) this.campHit(a, p);
-    this.fx('hit', a.x, a.y + (d.tall || .6), a.z, { c: '#c0392b' });
+    this.fx('hit', a.x, a.y + (d.tall || .6), a.z, { c: '#c0392b', e: enchOf(this.held(p)) || (ITEMS[this.held(p)?.id]?.tool === 'staff' ? 'mend' : ''), ...o });
     if (!(a.taunt > now)) { a.target = p.id; a.until = now + 14000; }
     const grey = a.L < this.plvl(p) - 2 ? .1 : 1;          // far weaker monsters teach almost nothing
     this.xp(p, sk, (1 + a.L * .5) * grey);
@@ -333,8 +338,8 @@ export class Game {
       if (y < heightAt(x, z)) { dist = t; break; }
       for (const a of this.animals.values()) if (Math.hypot(a.x - x, a.y + (ANIMALS[a.t].tall || .6) - y, a.z - z) < (a === lock ? 1.6 : 1.1)) { hit = a; dist = t; break outer; }
     }
-    this.io.to('game').volatile.emit('arrow', { o: [r2(ox), r2(oy), r2(oz)], d: [dx, dy, dz], len: dist });
-    if (hit) { const [dmg, sk] = this.dmgOf(p); this.hitAnimal(hit, dmg * mul, p, sk); }
+    this.io.to('game').emit('arrow', { o: [r2(ox), r2(oy), r2(oz)], d: [dx, dy, dz], len: dist, e: enchOf(this.held(p)), ...(ab ? { ab: 1 } : {}), ...(hit ? { h: 1 } : {}) });
+    if (hit) { const [dmg, sk] = this.dmgOf(p); this.hitAnimal(hit, dmg * mul, p, sk, { dl: r2(dist / 70), ...(ab ? { big: 1 } : {}) }); }
   }
   tickAnimals(dt) {
     const now = Date.now(), night = this.isNight(), P = [...this.players.values()];
@@ -364,7 +369,7 @@ export class Game {
         if (q > 45 || (d.mode === 'hunt' && !d.brave && this.nearFire(tgt) && !a.target)) { a.target = null; a.spd = 0; }
         else { a.ang = Math.atan2(tgt.x - a.x, tgt.z - a.z); a.spd = q > (d.reach || 2) - .5 ? d.run : 0;
           if (a.camp) for (const i of this.camps.get(a.camp)?.ids || []) { const b = this.animals.get(i); if (!b || b === a) continue; const ex = a.x - b.x, ez = a.z - b.z, e = Math.hypot(ex, ez); if (e < 1.3 && e > .01) { a.x += ex / e * .08; a.z += ez / e * .08; } }      // they spread out around you
-          if (q < (d.reach || 2) && now > a.atk) { a.atk = now + (d.atk || 1400); this.io.to('game').volatile.emit('aa', a.id); this.hurt(tgt, d.dmg * (1 + .3 * (a.L - 1)) * lvlMods(a.L - this.plvl(tgt)).itHits, `A level ${a.L} ${d.n.toLowerCase()} got you.`); this.flush(tgt); } }
+          if (q < (d.reach || 2) && now > a.atk) { a.atk = now + (d.atk || 1400); this.io.to('game').emit('aa', a.id); this.hurt(tgt, d.dmg * (1 + .3 * (a.L - 1)) * lvlMods(a.L - this.plvl(tgt)).itHits, `A level ${a.L} ${d.n.toLowerCase()} got you.`, a); this.flush(tgt); } }
       } else {
         a.tw -= dt; if (a.tw <= 0) { a.tw = 2 + Math.random() * 5; if (Math.random() < 0.5) a.spd = 0; else { a.spd = d.walk; a.ang = home > (d.roam || 18) ? Math.atan2(a.hx - a.x, a.hz - a.z) + (Math.random() - .5) : Math.random() * 6.28; } }      // wanders, drifting back toward home
       }

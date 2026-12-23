@@ -1,5 +1,6 @@
 // HUD and panels (bag, crafting, building, clan, map, help). Pure DOM, driven by the shared state S.
-import { ENCH, enchOf, ITEMS, RECIPES, STRUCTS, SKILLS, QUESTS, STATION_NAMES, QUAL, STAT_N, CLASSES, ABIL_CD, SET_BONUS, UPGRADE, xpNeed, MAX_LVL, calcStats, combatLevel, gearSt, } from '/shared/data.js';
+import { ENCH, enchOf, blockOf, ITEMS, RECIPES, STRUCTS, SKILLS, QUESTS, STATION_NAMES, QUAL, STAT_N, CLASSES, ABIL_CD, SET_BONUS, UPGRADE, xpNeed, MAX_LVL, calcStats, combatLevel, gearSt, } from '/shared/data.js';
+import { SIZE } from '/shared/terrain.js';
 import { li, pic, plain } from './icons.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,19 +21,19 @@ export function createUI(S, act) {
     else if (f.c <= 1 && t.c <= 1) act.emit('invMove', { f: [f.c, f.s], t: [t.c, t.s] });
   }
   const count = id => S.me.inv.reduce((a, it) => a + (it && it.id === id ? it.n : 0), 0);
-  const EMPTY = { head: 'crown', chest: 'shirt', legs: 'footprints', offhand: 'flame', bag: 'backpack' };
+  const EMPTY = { head: 'crown', chest: 'shirt', legs: 'footprints', offhand: 'shield', bag: 'backpack' };
   const slot = (it, c, s, cls = '', label = '') => {
     const d = it && ITEMS[it.id], q = d && (it.q || d.gear) ? QUAL[it.q || 0][1] : '', wear = it?.d != null ? Math.min(100, Math.round(100 * it.d / d.dur)) : null;
     return `<div class="slot ${cls} ${d ? 'has' : ''} ${it?.q ? 'q' : ''} ${pick && pick.c === c && pick.s === s ? 'pick' : ''}" ${d ? 'draggable="true"' : ''} data-c="${c}" data-s="${s}" ${q ? `style="--q:${q}"` : ''} ${d ? `data-tip="${esc(tipOf(it))}"` : c === 2 ? `data-tip="${EMPTY_N[s]}"` : ''}>${label ? `<em>${label}</em>` : ''}${d ? `<span class="ic">${d.i}</span>${it.n > 1 ? `<b>${it.n}</b>` : ''}${wear != null ? `<i class="${wear < 25 ? 'lo' : ''}" style="--d:${wear}%"></i>` : ''}${d.tr === 2 ? '<u>II</u>' : ''}${enchOf(it) ? `<span class="en" style="color:${ENCH[enchOf(it)][1]}">${li(ENCH[enchOf(it)][2])}</span>` : ''}` : c === 2 ? li(EMPTY[s]) : ''}</div>`;
   };
-  const EMPTY_N = { head: 'Nothing on your head', chest: 'No chest armor', legs: 'No leg armor', offhand: 'Off hand: a torch fits here', bag: 'No bag. Wear one for more slots' };
+  const EMPTY_N = { head: 'Nothing on your head', chest: 'No chest armor', legs: 'No leg armor', offhand: 'Off hand: a shield or a torch fits here', bag: 'No bag. Wear one for more slots' };
   const enchLine = it => { const e = ENCH[enchOf(it)]; return e ? `<span class="enl" style="color:${e[1]}">${li(e[2])}${e[0]} enchant</span>` : ''; };
   const nameOf = it => (it.q ? QUAL[it.q][0] + ' ' : '') + ITEMS[it.id].n;
   const tipOf = it => { const d = ITEMS[it.id]; return `<b ${it.q ? `style="color:${QUAL[it.q][1]}"` : ''}>${esc(nameOf(it))}</b>${enchLine(it)}${describe(d, it)}${it.d != null && d.dur ? `<small>${d.tool === 'water' ? `${it.d} of ${d.dur} drinks left` : `Durability ${it.d} of ${d.dur}`}</small>` : ''}`; };
   const statLine = it => Object.entries(gearSt(it)).map(([k, v]) => `${STAT_N[k]} ${k === 'dmg' || k === 'hp' ? v : (k === 'arm' ? v + '%' : '+' + v + '%')}`).join(', ');
   const buffLine = b => Object.entries(b.st).map(([k, v]) => `+${v}${k === 'hp' ? '' : '%'} ${STAT_N[k]}`).join(', ') + ` for ${Math.round(b.t / 60)} min`;
   const describe = (d, it) => d.pot ? `Potion: refills ${d.pot.mp ? `${d.pot.mp} mana` : `${d.pot.en} energy`} straight away (one potion every 8 s). Right-click or use it from the action bar` : d.food ? `Restores ${[`${d.food.h} food`, d.food.t && `${d.food.t} water`, d.food.hp && `${d.food.hp} health`].filter(Boolean).join(', ')}${d.buff ? `. Then ${buffLine(d.buff)}` : ''}` : d.heal ? `Heals ${d.heal} health` : d.learn ? 'Use it to learn this recipe for good. Scrolls can be traded' : d.bag ? `Wear it for ${d.bag} more bag slots` :
-    d.gear ? `${QUAL[it?.q || 0][0]} ${d.slot ? d.mat + ' armor (' + d.slot + ')' : CLASSES[d.tool][0] + ' weapon'}. ${statLine(it)}${d.tool === 'staff' ? '. Left click heals the most hurt player nearby' : ''}` : d.seed ? 'Plant in a farm plot' :
+    d.gear ? `${QUAL[it?.q || 0][0]} ${d.block ? 'shield (off hand)' : d.slot ? d.mat + ' armor (' + d.slot + ')' : CLASSES[d.tool][0] + ' weapon'}. ${statLine(it)}${d.block ? `. Blocks ${blockOf(it || {}) || d.block}% of monster hits completely. A bow puts it on your back` : ''}${d.tool === 'staff' ? '. Left click heals the most hurt player nearby' : ''}` : d.seed ? 'Plant in a farm plot' :
     d.tool === 'axe' ? 'Chops trees' : d.tool === 'pickaxe' ? 'Mines rock and ore' : d.tool === 'hammer' ? 'Needed to build. Hold it and click to start building, right-click to take things apart' : d.tool === 'hoe' ? 'Lets you place farm plots' : d.tool === 'bow' ? 'Shoots arrows (left click)' : d.tool === 'rod' ? 'Left click facing water to fish' : d.tool === 'water' ? 'Fill at water or a well. Drink it or water crops' : d.tool === 'torch' ? 'Lights the night and keeps hunting wolves away. Right-click (or use it from the action bar) to hold it in your off hand, so your weapon stays out' : d.dmg ? `Weapon, damage ${d.dmg}` : 'Crafting material';
 
   // ---------- HUD ----------
@@ -82,7 +83,7 @@ export function createUI(S, act) {
   // point at (or pick) an item in the bag and press 1-8 to drop it on that action-bar slot
   let hover = null;
   $('pbody').addEventListener('mouseover', e => { const s = e.target.closest('.slot'); hover = s ? ref(s) : null; });
-  function numKey(i) { if (tab !== 'bag') return; const from = pick || hover; if (!from || !getIt(from.c, from.s)) return; move(from, { c: 0, s: i }); pick = null; render(); }
+  function numKey(i) { if (tab !== 'bag') return; const from = hover && getIt(hover.c, hover.s) ? hover : pick; if (!from || !getIt(from.c, from.s)) return; move(from, { c: 0, s: i }); pick = null; render(); }
   const quickSlot = (list, it, from, to) => { let j = -1; for (let i = from; i < to && j < 0; i++) if (list[i] && list[i].id === it.id && stk(it) && stk(list[i]) && list[i].n < 99) j = i; for (let i = from; i < to && j < 0; i++) if (!list[i]) j = i; return j; };
 
   // ---------- panels ----------
@@ -90,7 +91,7 @@ export function createUI(S, act) {
     const st = calcStats(S.me.equip, S.me.skills, S.me.buff, S.me.inv[S.sel]), tool = ITEMS[S.me.inv[S.sel]?.id]?.tool, cl = CLASSES[tool], b = S.me.buff && S.me.buff.until > Date.now() ? S.me.buff : null;
     const left = Math.max(0, (S.me.recallAt || 0) - Date.now()), row = (i, n, v) => `<span>${li(i)}${n}<b>${v}</b></span>`;
     return `<div class="statbox"><div class="cls">${cl ? cl[2] : li('compass')}<div><b>${cl ? cl[0] : 'Adventurer'}, level ${combatLevel(S.me.skills)}</b><small>${cl ? `${cl[1]}. ${cl[3]} (<kbd>${act.padUI() ? 'B' : 'Q'}</kbd>) every ${ABIL_CD[tool]} s` : 'Hold a sword, spear, bow or staff to pick a class'}</small></div></div>
-      <div class="st">${row('heart', 'Health', st.hp)}${row('shield', 'Armor', st.arm + '%')}${row('swords', 'Power', '+' + st.pow + '%')}${row('heart-pulse', 'Healing', '+' + st.mend + '%')}${row('sparkles', 'Mana regen', '+' + st.mreg + '%')}${row('zap', 'Energy regen', '+' + st.ereg + '%')}</div>
+      <div class="st">${row('heart', 'Health', st.hp)}${row('shield', 'Armor', st.arm + '%')}${st.block ? row('shield', 'Block', st.block + '%') : ''}${row('swords', 'Power', '+' + st.pow + '%')}${row('heart-pulse', 'Healing', '+' + st.mend + '%')}${row('sparkles', 'Mana regen', '+' + st.mreg + '%')}${row('zap', 'Energy regen', '+' + st.ereg + '%')}</div>
       ${st.set ? `<p class="gain">${SET_BONUS[st.set][2]}</p>` : ''}${b ? `<p class="gain">${ITEMS[b.id].i} ${ITEMS[b.id].n}: ${Math.ceil((b.until - Date.now()) / 60000)} min left</p>` : ''}
       <button class="small" data-act="recall" ${left ? 'disabled' : ''}>${li('house')}Return home${left ? ` in ${Math.ceil(left / 60000)} min` : ''}</button></div>`;
   }
@@ -133,7 +134,7 @@ export function createUI(S, act) {
       for (const r of RECIPES.filter(r => r.station === st)) {
         const d = ITEMS[r.out], lv = S.me.skills[r.sk].l >= r.lvl, known = !r.learn || S.me.known?.[r.id], tok = tier >= (r.tier || 1), has = Object.entries(r.in).every(([k, n]) => have(k) >= n), ok = tier && tok && lv && has && known;
         const lock = !known ? 'Needs its recipe scroll, dropped by monsters' : !lv ? `Needs ${SKILLS[r.sk].n} level ${r.lvl}` : tier && !tok ? `Needs a tier ${r.tier} ${STATION_NAMES[st]}` : '';
-        h += `<div class="rec ${ok ? '' : 'off'}"><span class="ic" data-tip="<b>${esc(d.n)}</b>${esc(d.gear ? (d.slot ? `${d.mat} armor (${d.slot})` : `${CLASSES[d.tool][0]} weapon`) : describe(d))}">${d.i}</span><div><b class="nm">${esc(d.n)}${r.n > 1 ? ` ×${r.n}` : ''}</b>${lock ? `<br><small class="lockd">${li('lock')} ${lock}</small>` : d.gear ? `<br><small>${Object.entries(d.base).map(([k, v]) => `${STAT_N[k]} ${k === 'dmg' ? (v * .78).toFixed(1) + '–' + (v * 1.28 * 1.5).toFixed(1) : Math.max(1, Math.round(v * .78)) + '–' + Math.round(v * 1.28 * 1.5) + (k === 'hp' ? '' : '%')}`).join(', ')}, plus random bonus stats</small>` : d.buff ? `<br><small>${buffLine(d.buff)}</small>` : ''}${ings(r.in, have)}</div><div class="btns"><button ${ok ? 'class="pri"' : ''} data-act="craft" data-id="${r.id}" data-n="1" ${ok ? '' : 'disabled'}>Make</button><button class="small" data-act="craft" data-id="${r.id}" data-n="5" ${ok ? '' : 'disabled'}>Make 5</button></div></div>`;
+        h += `<div class="rec ${ok ? '' : 'off'}"><span class="ic" data-tip="<b>${esc(d.n)}</b>${esc(d.gear ? (d.block ? `Shield (off hand), blocks ${d.block}% of hits` : d.slot ? `${d.mat} armor (${d.slot})` : `${CLASSES[d.tool][0]} weapon`) : describe(d))}">${d.i}</span><div><b class="nm">${esc(d.n)}${r.n > 1 ? ` ×${r.n}` : ''}</b>${lock ? `<br><small class="lockd">${li('lock')} ${lock}</small>` : d.gear ? `<br><small>${Object.entries(d.base).map(([k, v]) => `${STAT_N[k]} ${k === 'dmg' ? (v * .78).toFixed(1) + '–' + (v * 1.28 * 1.5).toFixed(1) : Math.max(1, Math.round(v * .78)) + '–' + Math.round(v * 1.28 * 1.5) + (k === 'hp' ? '' : '%')}`).join(', ')}, plus random bonus stats</small>` : d.buff ? `<br><small>${buffLine(d.buff)}</small>` : ''}${ings(r.in, have)}</div><div class="btns"><button ${ok ? 'class="pri"' : ''} data-act="craft" data-id="${r.id}" data-n="1" ${ok ? '' : 'disabled'}>Make</button><button class="small" data-act="craft" data-id="${r.id}" data-n="5" ${ok ? '' : 'disabled'}>Make 5</button></div></div>`;
       }
       h += '</div>';
     }
@@ -253,9 +254,9 @@ export function createUI(S, act) {
     if (!tab) return; if (tipEl && $('pbody').contains(tipEl)) hideTip();
     $('tabs').innerHTML = (S.trade ? [['trade', 'handshake', 'Trade'], ...TABS] : TABS).map(([k, i, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${li(i)}${n}</button>`).join('');
     const top = $('pbody').scrollTop;
-    $('pbody').innerHTML = tab === 'bag' ? bag() : tab === 'craft' ? craft() : tab === 'build' ? build() : tab === 'clan' ? clan() : tab === 'map' ? '<canvas id="bigmap" width="1200" height="1200"></canvas><p class="legend"><span><i style="background:#fff"></i>You</span><span><i style="background:#8fe08a"></i>Your party</span><span><i style="background:#d5dad4"></i>Other players, clan-mates in clan color</span><span><i style="background:#e6b566"></i>Your bed and campfires</span><span><i style="background:#c4301f"></i>Orc camps</span></p>' : tab === 'menu' ? menu() : tab === 'who' ? who() : tab === 'trade' ? trade() : help();
+    $('pbody').innerHTML = tab === 'bag' ? bag() : tab === 'craft' ? craft() : tab === 'build' ? build() : tab === 'clan' ? clan() : tab === 'map' ? `<canvas id="bigmap" width="1200" height="1200"></canvas><p class="legend"><span><i style="background:#5fd4ff"></i>${act.pingAt() ? 'Your marker. Click it to remove it' : 'Click the map to place a marker'}</span><span><i style="background:#fff"></i>You</span><span><i style="background:#8fe08a"></i>Your party</span><span><i style="background:#d5dad4"></i>Other players, clan-mates in clan color</span><span><i style="background:#e6b566"></i>Your bed and campfires</span><span><i style="background:#c4301f"></i>Orc camps</span></p>` : tab === 'menu' ? menu() : tab === 'who' ? who() : tab === 'trade' ? trade() : help();
     $('pbody').scrollTop = top;
-    if (tab === 'map') act.drawMap($('bigmap'));
+    if (tab === 'map') { const c = $('bigmap'); act.drawMap(c); c.onclick = e => { const b = c.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width - .5) * SIZE, z = ((e.clientY - b.top) / b.height - .5) * SIZE, o = act.pingAt(), near = SIZE / b.width * 16; act.ping(o && Math.abs(o.x - x) < near && z - o.z < near * .6 && o.z - z < near * 1.7 ? null : { x: Math.round(x), z: Math.round(z) }); render(); }; }
   }
   function enter(t) {       // things each tab needs fresh from the server
     if (t === 'craft') act.emit('stock', {}, r => { S.stock = r?.stock || {}; if (tab === 'craft') render(); });

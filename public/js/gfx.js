@@ -130,6 +130,13 @@ export function makeCharacter(look, armor, eq = []) {
     lh.add(M([P(cyl(.03, .04, .6, 5), '#7a5536', 0, .2, 0)], false)); const fl = new THREE.Mesh(cone(.09, .25, 5), GLOW); fl.position.y = .6; lh.add(fl);
     const l = new THREE.PointLight('#ffb060', 14, 16, 1.6); l.position.y = .7; lh.add(l); u.offFlame = fl;
   }
+  // ---- a shield on the left arm (on the back while a bow is out) ----
+  const so = parseKey(eq[3]); if (so?.d.block) {
+    const o = new THREE.Group(), id = so.id, m = M(id === 'wood_shield' ? [P(cyl(.36, .36, .05, 12), '#9a6a3c', 0, 0, 0, Math.PI / 2), P(cyl(.39, .39, .035, 12), '#7f868d', 0, 0, -.012, Math.PI / 2), P(box(.05, .66, .02), '#7a5230', .12, 0, .03), P(box(.05, .66, .02), '#7a5230', -.12, 0, .03), P(cyl(.05, .13, .09, 8), '#aeb6bf', 0, 0, .06, Math.PI / 2)]
+      : id === 'iron_shield' ? [P(cyl(.29, .29, .05, 12), '#2f5fa8', 0, .22, 0, Math.PI / 2), P(cone(.41, .8, 4), '#2f5fa8', 0, -.22, 0, Math.PI, Math.PI / 4, 0, 1, 1, .12), P(box(.07, .95, .03), '#aeb6bf', 0, -.04, .045), P(box(.56, .07, .03), '#aeb6bf', 0, .14, .045), P(cyl(.05, .11, .08, 8), '#cfd6dd', 0, .14, .07, Math.PI / 2)]
+      : [P(box(.62, .42, .05), '#dfe6ee', 0, .17, 0), P(cone(.44, .5, 4), '#dfe6ee', 0, -.28, 0, Math.PI, Math.PI / 4, 0, 1, 1, .1), P(box(.27, .34, .03), '#a8322a', .14, .17, .03), P(box(.27, .34, .03), '#e6dcc0', -.14, .17, .03), P(box(.66, .05, .06), '#d9b23a', 0, .39, 0), P(cyl(.05, .11, .08, 8), '#ffd76a', 0, .08, .06, Math.PI / 2)], false);
+    o.add(m); const en = so.q >= 1 && weaponEnchant('shield', so.st, so.q, m.geometry); if (en) o.add(en); g.add(o); u.shield = { o, b: 0 };
+  }
   // ---- particles from Superior / Epic armor, and a ring for a full set ----
   for (const [x, anchor, o] of [[hd, headG, { cy: .1, r: .35, h: .5, mul: .6 }], [ch, body, { cy: 1.1, r: .5, h: 1 }], [lg, body, { cy: .45, r: .35, h: .5, mul: .6 }]]) if (x && x.q >= 2) addFx(u, anchor, x.st, x.q, o);
   if (hd && ch && lg && hd.d.mat === ch.d.mat && ch.d.mat === lg.d.mat) {
@@ -153,9 +160,9 @@ const HELD = {
 };
 export function setHeld(char, key) {
   const u = char.userData; if (u.held === key) return; u.held = key;
-  u.hand.clear(); u.light = null; u.fx = u.fx.filter(f => f.pts.parent !== u.hand); if (!key) return;
+  u.hand.clear(); u.light = null; u.tool = null; u.fx = u.fx.filter(f => f.pts.parent !== u.hand); if (!key) return;
   const x = parseKey(key), def = x?.d; if (!def) return;
-  const f = HELD[def.tool], tier = def.tier === 'iron' || def.tr === 2 || String(x.id).startsWith('iron') ? '#d7dde2' : '#8e9499';
+  u.tool = def.tool || null; const f = HELD[def.tool], tier = def.tier === 'iron' || def.tr === 2 || String(x.id).startsWith('iron') ? '#d7dde2' : '#8e9499';
   let blade = null; if (f) { const m = M(f(def.tr === 2 ? '#e8eef5' : tier), false); blade = m.geometry; u.hand.add(m); u.hand.rotation.x = Math.PI / 2 - .3; }
   else { u.hand.add(M([P(box(.16, .16, .16), def.food ? '#d9534f' : '#c49a6c', 0, 0, .05)], false)); u.hand.rotation.x = 0; }
   const en = def.gear && blade && weaponEnchant(def.tool, x.st, x.q, blade); if (en) u.hand.add(en);
@@ -174,6 +181,7 @@ export function animateCharacter(g, dt, speed, mode) {    // mode 0 idle 1 walk 
   u.body.position.y = (mode === 3 ? -.22 : 0) + Math.abs(Math.cos(u.phase)) * .05 * amp + (speed < .1 ? Math.sin(u.phase * .5) * .012 : 0);
   u.body.rotation.x = mode === 4 ? .9 : mode === 3 ? .3 : amp * .08;
   u.head.rotation.x = mode === 4 ? -.7 : 0;
+  if (u.shield) { const s = u.shield, k = s.b = Math.max(0, s.b - dt * 2.6), up = Math.min(1, k * 1.6); if (u.tool === 'bow') { s.o.position.set(0, 1.2, -.3); s.o.rotation.set(0, Math.PI, .35); } else { u.armL.rotation.x = -1.05 - .35 * up; s.o.position.set(.38 - .2 * up, 1.12 + .2 * up + u.body.position.y, .58); s.o.rotation.set(0, .3 - .25 * up, 0); } }
 }
 // A name tag: small, clean text with a soft shadow. It keeps a readable size as you move away and fades out in the distance.
 export function makeLabel(text, color = '#fff', tag = '', tagColor = '#e6b566') {

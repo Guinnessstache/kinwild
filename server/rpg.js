@@ -1,5 +1,5 @@
 // Classes, gear, containers, parties, trading, voice signalling and other systems, mixed into Game.
-import { ITEMS, STRUCTS, ANIMALS, SCROLLS, UPGRADE, HOME, kindOf, ABIL_CD, WSKILL, COST, ABIL_COST, calcStats, combatLevel, gearSt } from '../shared/data.js';
+import { enchOf, ITEMS, STRUCTS, ANIMALS, SCROLLS, UPGRADE, HOME, kindOf, ABIL_CD, WSKILL, COST, ABIL_COST, calcStats, combatLevel, gearSt } from '../shared/data.js';
 import { heightAt, zoneAt, SPAWN } from '../shared/terrain.js';
 
 const STACK = 99, HOUR = 3600000;
@@ -38,7 +38,7 @@ const methods = {
   heal(p, o, base) {
     const amt = base * (1 + this.stats(p).mend / 100) * (1 + .05 * (this.lvl(p, 'healing') - 1)), max = this.maxHp(o), before = o.hp;
     o.hp = Math.min(max, o.hp + amt); o._vit = true; const got = o.hp - before;
-    if (got > 0) { this.xp(p, 'healing', got * .5); this.fx('heal', o.x, o.y + 1, o.z); if (o !== p) this.flush(o); }
+    if (got > 0) { this.xp(p, 'healing', got * .5); this.fx('heal', o.x, o.y + 1, o.z, { id: o.id }); if (o !== p) this.flush(o); }
     return got;
   },
 
@@ -136,26 +136,27 @@ const methods = {
     if (!this.spend(p, ...ABIL_COST[tool])) return;
     if (tool === 'sword') {          // Taunt: nearby monsters attack you, and you take half damage for a few seconds
       let n = 0; for (const a of this.animals.values()) if (ANIMALS[a.t].mode !== 'flee' && this.near(p, a, 11)) { a.target = p.id; a.until = a.taunt = now + 8000; n++; }
-      p.guard = now + 6000; this.fx('taunt', p.x, p.y + 1, p.z);
+      p.guard = now + 6000; this.fx('taunt', p.x, p.y + 1, p.z, { id: p.id });
     } else if (tool === 'spear') {    // Power Strike
       const a = this.animals.get(d.id); if (!a || !this.near(p, a, ITEMS[it.id].reach + 2)) return { err: 'No target in reach' };
-      const [dmg, sk] = this.dmgOf(p); this.hitAnimal(a, dmg * 2.5, p, sk); this.wear(p);
+      const [dmg, sk] = this.dmgOf(p); this.fx('power', a.x, a.y + (ANIMALS[a.t].tall || .6), a.z, { fx: r2(p.x), fz: r2(p.z), e: enchOf(it) }); this.hitAnimal(a, dmg * 2.5, p, sk, { big: 1 }); this.wear(p);
     } else if (tool === 'staff') {    // Group Heal
+      this.fx('gheal', p.x, p.y + 1, p.z);
       for (const o of this.players.values()) if (this.near(p, o, 12)) this.heal(p, o, 28);
     }
-    p.cd[tool] = now + cd * 1000; p.socket.to('game').volatile.emit('sw', p.id);
+    p.cd[tool] = now + cd * 1000; p.socket.to('game').emit('sw', p.id);
     return { ok: 1 };
   },
   onHeal(p, d) {            // staff: heal the most hurt player nearby, or zap the targeted monster if nobody needs it
     const it = this.held(p); if (ITEMS[it?.id]?.tool !== 'staff') return;
     const now = Date.now(); if (now - p.lastSwing < 1300) return; p.lastSwing = now;
-    p.socket.to('game').volatile.emit('sw', p.id);
+    p.socket.to('game').emit('sw', p.id);
     let best = null, br = .97; for (const o of this.players.values()) if (this.near(p, o, 14)) { const r = o.hp / this.maxHp(o); if (r < br) { br = r; best = o; } }
     if (best) { if (!this.spend(p, ...COST.heal)) return; this.heal(p, best, 14); this.wear(p); return { ok: 'heal', name: best === p ? null : best.name }; }
     const a = this.animals.get(d.id); if (!a || !this.near(p, a, 15)) return { ok: 'none' };
     if (!this.spend(p, ...COST.staff)) return;
-    this.io.to('game').volatile.emit('bolt', { o: [r2(p.x), r2(p.y + 1.5), r2(p.z)], t: [r2(a.x), r2(a.y + .6), r2(a.z)] });
-    const [dmg, sk] = this.dmgOf(p); this.hitAnimal(a, dmg, p, sk); this.wear(p); return { ok: 'bolt' };
+    this.io.to('game').emit('bolt', { o: [r2(p.x), r2(p.y + 1.5), r2(p.z)], t: [r2(a.x), r2(a.y + (ANIMALS[a.t].tall || .6)), r2(a.z)], e: enchOf(it) || 'mend' });
+    const [dmg, sk] = this.dmgOf(p); this.hitAnimal(a, dmg, p, sk, { dl: r2(Math.max(.12, Math.hypot(a.x - p.x, a.z - p.z) / 34)) }); this.wear(p); return { ok: 'bolt' };
   },
   onRecall(p) {
     const now = Date.now(); if (now < (p.recallAt || 0)) return { err: `Return Home is ready in ${Math.ceil((p.recallAt - now) / 60000)} min` };
@@ -191,7 +192,10 @@ const methods = {
   partyOf(p) { return p.party ? this.parties.get(p.party) : null; },
   partyView(p) {
     const pt = this.partyOf(p), from = p.pinv && this.players.get(p.pinv);
-    return { inv: from ? { id: from.id, name: from.name } : null, party: pt ? { leader: pt.leader, m: pt.m.map(id => this.players.get(id)).filter(Boolean).map(o => ({ id: o.id, name: o.name, hp: Math.round(o.hp), max: this.maxHp(o), lv: this.plvl(o) })) } : null };
+    return { inv: from ? { id: from.id, name: from.name } : null, party: pt ? { leader: pt.leader, m: pt.m.map(id => this.players.get(id)).filter(Boolean).map(o => ({ id: o.id, name: o.name, hp: Math.round(o.hp), max: this.maxHp(o), lv: this.plvl(o), ...(o.ping ? { ping: o.ping } : {}) })) } : null };
+  },
+  onPing(p, d) {           // a marker you put on the map; your party sees it too
+    p.ping = Number.isFinite(d.x) && Number.isFinite(d.z) ? { x: r2(d.x), z: r2(d.z) } : null; const pt = this.partyOf(p); if (pt) this.sendParty(pt.m); return { ok: 1 };
   },
   sendParty(ids) { for (const id of new Set(ids)) { const o = this.players.get(id); if (o) o.socket.emit('party', this.partyView(o)); } },
   leaveParty(p) {

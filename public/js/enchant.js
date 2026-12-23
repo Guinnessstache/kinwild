@@ -7,7 +7,7 @@ const KIND = { pow: 0, mreg: 1, ereg: 2, mend: 3, hp: 4, arm: 5 }, T = { value: 
 export function enchantSetup(hd) { GAIN.value = hd ? 1.7 : .95; LAYER.n = hd ? 1 : 0; }
 export function enchantTime(t) { T.value = t % 1000; }
 // where the live part of each weapon is, along its own length. bend = follows the curve of a bow
-const SPOT = { hd: { sword: [.15, .97, .17], spear: [1.24, 1.58, .16], bow: [-.62, .62, .13, 1], staff: [1.22, 1.54, .24] }, low: { sword: [.16, .98, .19], spear: [1.3, 1.68, .18], bow: [-.36, .66, .14], staff: [1.2, 1.56, .26] } };
+const SPOT = { hd: { sword: [.15, .97, .17], spear: [1.24, 1.58, .16], bow: [-.62, .62, .13, 1], staff: [1.22, 1.54, .24], shield: [-.42, .36, .3] }, low: { sword: [.16, .98, .19], spear: [1.3, 1.68, .18], bow: [-.36, .66, .14], staff: [1.2, 1.56, .26], shield: [-.42, .36, .3] } };
 
 // each element also hides a little of what is behind it (COVER), so colours stay rich against a bright sky
 const MIX = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }, COVER = [.55, .4, .12, .85, .95, .12].map(v => v.toFixed(2));
@@ -116,8 +116,9 @@ const SIZE = [.034, .075, .13, .075, .05, .085];
 // everything for a weapon in someone's hand; blade = its geometry
 export function weaponEnchant(tool, type, q, blade) {
   const k = KIND[type], s = SPOT[LAYER.n ? 'hd' : 'low'][tool]; if (k == null || !s || q < 1) return null; const g = new THREE.Group();
-  const skin = new THREE.Mesh(blade, skinMat(k, q, s)), aura = new THREE.Mesh(strip, auraMat(k, q, s)); for (const m of [skin, aura]) { m.frustumCulled = false; m.castShadow = false; m.layers.set(LAYER.n); m.renderOrder = 3; g.add(m); }
-  g.add(motes(k, q, [0, 4, 12, 26][q], s, tool === 'staff' ? .13 : .03, SIZE[k] * (q > 2 ? 1.15 : 1), [0, .7, .9, 1.1][q])); g.userData.enchant = type; return g;
+  const skin = new THREE.Mesh(blade, skinMat(k, q, s)), aura = new THREE.Mesh(strip, auraMat(k, q, s)); if (tool === 'shield') skin.material.uniforms.I.value *= .3;      // a big surface: keep the paint visible
+  for (const m of tool === 'shield' ? [skin] : [skin, aura]) { m.frustumCulled = false; m.castShadow = false; m.layers.set(LAYER.n); m.renderOrder = 3; g.add(m); }
+  g.add(motes(k, q, [0, 4, 12, 26][q], s, tool === 'staff' ? .13 : tool === 'shield' ? .27 : .03, SIZE[k] * (q > 2 ? 1.15 : 1), [0, .7, .9, 1.1][q])); g.userData.enchant = type; return g;
 }
 // the lighter version around armour: particles only, spread over that part of the body
 export const armorEnchant = (type, q, o = {}) => { const k = KIND[type]; if (k == null) return null; const h = o.h ?? 1, c = o.cy ?? 0; return motes(k, q, Math.max(3, Math.round((q >= 3 ? 16 : 8) * (o.mul || 1))), [c - h * .5, c + h * .5, .1], (o.r ?? .45) * .85, SIZE[k] * 1.1, .75); };

@@ -92,6 +92,10 @@ export const ITEMS = {
   hard_cap: A('Hardened Cap', '🧢', 'head', 'leather', 2), hard_tunic: A('Hardened Tunic', '🦺', 'chest', 'leather', 2), hard_pants: A('Hardened Trousers', '👖', 'legs', 'leather', 2),
   steel_helm: A('Steel Helm', '🪖', 'head', 'plate', 2), steel_armor: A('Steel Breastplate', '🛡️', 'chest', 'plate', 2), steel_greaves: A('Steel Greaves', '🦿', 'legs', 'plate', 2),
   // bags add inventory slots while worn
+  // Shields go in the off hand. block = chance to stop a monster's hit completely (better quality blocks more; not while you hold a bow)
+  wood_shield: { n: 'Wooden Round Shield', i: '🛡️', slot: 'offhand', mat: 'shield', tr: 1, gear: true, block: 14, base: { arm: 4 } },
+  iron_shield: { n: 'Iron Kite Shield', i: '🛡️', slot: 'offhand', mat: 'shield', tr: 1, gear: true, block: 19, base: { arm: 7, hp: 10 } },
+  steel_shield: { n: 'Steel Heater Shield', i: '🛡️', slot: 'offhand', mat: 'shield', tr: 2, gear: true, block: 24, base: { arm: 10, hp: 20 } },
   satchel: { n: 'Leather Satchel', i: '👝', slot: 'bag', bag: 8 }, pack: { n: "Traveler's Pack", i: '🎒', slot: 'bag', bag: 16 },
 };
 for (const k of ['stone_spear', 'iron_sword', 'bow', 'wood_staff', 'iron_spear', 'steel_sword', 'steel_spear', 'longbow', 'runed_staff']) { ITEMS[k].gear = true; ITEMS[k].base = { dmg: ITEMS[k].dmg }; if (k.startsWith('steel') || k === 'longbow' || k === 'runed_staff') ITEMS[k].tr = 2; }
@@ -113,12 +117,13 @@ const STAT_STEP = { hp: 6, pow: 3, mend: 3, arm: 2, mreg: 10, ereg: 10 };
 export function domStat(it) {
   const d = ITEMS[it?.id]; if (!d?.gear) return ''; let best = '', bv = 0;
   for (const k in it.st || {}) { if (k === 'dmg' || (d.base && k in d.base)) continue; const v = it.st[k] / (STAT_STEP[k] || 1); if (v > bv) { bv = v; best = k; } }
-  return best || (d.mat ? { cloth: 'mend', leather: 'pow', plate: 'hp' }[d.mat] : d.tool === 'staff' ? 'mend' : 'pow');
+  return best || (d.mat ? { cloth: 'mend', leather: 'pow', plate: 'hp', shield: 'hp' }[d.mat] : d.tool === 'staff' ? 'mend' : 'pow');
 }
 // Bonus stats show as elements on weapons and armour: [name, colour, icon]. Drawn in public/js/enchant.js.
 export const ENCH = { pow: ['Flame', '#ff9145', 'flame'], mreg: ['Frost', '#93dcff', 'snowflake'], ereg: ['Storm', '#c6abff', 'zap'], mend: ['Nature', '#93e27c', 'leaf'], hp: ['Blood', '#ff6a6f', 'droplet'], arm: ['Light', '#ffe2a0', 'sun'] };
 export const enchOf = it => it?.q && ITEMS[it.id]?.gear ? domStat(it) : '';
 export const gearKey = it => !it ? 0 : ITEMS[it.id]?.gear ? `${it.id}:${it.q || 0}:${domStat(it)}` : it.id;
+export const blockOf = it => { const d = ITEMS[it?.id]; return d?.block ? d.block + 2 * (it.q || 0) : 0; };       // % of hits a shield stops
 export const SET_BONUS = { plate: ['hp', 30, 'Plate set: +30 Health'], leather: ['pow', 10, 'Leather set: +10% Power'], cloth: ['mend', 15, 'Cloth set: +15% Healing'] };
 export const combatLevel = sk => Math.max(sk.melee?.l || 1, sk.archery?.l || 1, sk.defense?.l || 1, sk.healing?.l || 1);
 // Fights against higher-level monsters are hard on purpose: a red (2+ above you) can kill a lone player.
@@ -131,8 +136,9 @@ export const atkSpd = tool => ATK_SPD[tool] || .7;
 export const conColor = (mob, me) => { const d = mob - me; return d < -2 ? '#9a9a9a' : d === -2 ? '#4caf50' : d === -1 ? '#4a90e2' : d === 0 ? '#ffffff' : d === 1 ? '#f5d142' : '#e5484d'; };
 export const gearSt = it => (it && (it.st || ITEMS[it.id]?.base)) || {};
 export function calcStats(equip, skills, buff, held) {
-  const s = { arm: 0, hp: 100 + 4 * ((skills.defense?.l || 1) - 1), pow: 0, mend: 0, speed: 0, mreg: 0, ereg: 0, set: null }, mats = {};
+  const s = { arm: 0, hp: 100 + 4 * ((skills.defense?.l || 1) - 1), pow: 0, mend: 0, speed: 0, mreg: 0, ereg: 0, block: 0, set: null }, mats = {};
   for (const k of ['head', 'chest', 'legs']) { const it = equip[k]; if (!it || !ITEMS[it.id]) continue; const st = gearSt(it); for (const a in st) if (a in s) s[a] += st[a]; const m = ITEMS[it.id].mat; mats[m] = (mats[m] || 0) + 1; }
+  const off = equip.offhand; if (off && ITEMS[off.id]?.block) { const st = gearSt(off); for (const a in st) if (a in s) s[a] += st[a]; if (ITEMS[held?.id]?.tool !== 'bow') s.block = blockOf(off); }
   for (const m in mats) if (mats[m] === 3) { s.set = m; s[SET_BONUS[m][0]] += SET_BONUS[m][1]; }
   if (held && ITEMS[held.id]?.gear) { const st = gearSt(held); for (const a in st) if (a !== 'dmg' && a in s) s[a] += st[a]; }
   if (buff && buff.until > Date.now() && ITEMS[buff.id]?.buff) { const st = ITEMS[buff.id].buff.st; for (const a in st) s[a] += st[a]; }
@@ -207,6 +213,7 @@ export const RECIPES = [
   R('iron_bar', 1, { iron_ore: 2, coal: 1 }, 'furnace', 3, 'crafting', 15), R('brick', 2, { clay: 2, wood: 1 }, 'furnace', 2, 'crafting', 8),
   R('nails', 4, { iron_bar: 1 }, 'anvil', 4), R('iron_axe', 1, { iron_bar: 2, stick: 2 }, 'anvil', 6, 'crafting', 40),
   R('iron_pickaxe', 1, { iron_bar: 3, stick: 2 }, 'anvil', 6, 'crafting', 40), R('iron_sword', 1, { iron_bar: 3, stick: 1, leather: 1 }, 'anvil', 8, 'crafting', 45),
+  R('wood_shield', 1, { plank: 4, leather: 1 }, 'workbench', 3, 'crafting', 25), R('iron_shield', 1, { iron_bar: 4, plank: 2, leather: 1 }, 'anvil', 8, 'crafting', 45), R('steel_shield', 1, { steel_bar: 4, leather: 2 }, 'anvil', 14, 'crafting', 70, L2),
   R('iron_armor', 1, { iron_bar: 6, leather: 2 }, 'anvil', 10, 'crafting', 60), R('iron_helm', 1, { iron_bar: 3 }, 'anvil', 8, 'crafting', 40),
   R('iron_greaves', 1, { iron_bar: 4 }, 'anvil', 9, 'crafting', 45), R('iron_spear', 1, { iron_bar: 2, stick: 3 }, 'anvil', 6, 'crafting', 40),
   R('cloth', 1, { flax: 3 }, 'loom', 3, 'crafting', 10),

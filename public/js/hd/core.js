@@ -23,6 +23,7 @@ for (const k of ['grass', 'dirt', 'rockc', 'gravel', 'leaf_oak', 'leaf_ash', 'le
 for (const k of ['noise', 'rockn', 'graveln', 'watern', 'bark_oak_n', 'bark_aspen_n', 'bark_pine_n', 'rock1_n', 'wood_n', 'straw_n', 'stone_n', 'cloth_n']) tex(k, false);
 tex('trees_atlas', true, false);
 tex('orc', true, false); tex('orc_n', false, false); tex('orc_m', false, false); for (const k of ['orc', 'orc_n', 'orc_m']) T[k].flipY = false;
+tex('shield', true, false); tex('shield_n', false, false); tex('shield_m', false, false); job(gz('shield.bin.gz').then(r => r.arrayBuffer()).then(b => A.shieldBin = b));       // modelled and baked in Blender
 tex('hero', true, false); tex('hero_n', false, false); tex('hero_m', false, false); job(gz('hero.bin.gz').then(r => r.arrayBuffer()).then(b => A.heroBin = b));
 for (const k of ['hero', 'hero_n', 'hero_m']) T[k].flipY = true;
 const image = k => job(new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = BASE + k + '.webp'; }));

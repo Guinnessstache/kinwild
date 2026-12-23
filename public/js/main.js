@@ -1,11 +1,13 @@
 // Client: input, third-person controller, networking, and glue between the 3D world and the UI.
 import * as THREE from 'three';
-import { ITEMS, NODES, STRUCTS, ANIMALS, SKILLS, CLASSES, ABIL_CD, QUAL, conColor, combatLevel, calcStats, mobName, atkSpd, COST, ABIL_COST, gearKey } from '/shared/data.js';
+import { enchOf, ITEMS, NODES, STRUCTS, ANIMALS, SKILLS, CLASSES, ABIL_CD, QUAL, conColor, combatLevel, calcStats, mobName, atkSpd, COST, ABIL_COST, gearKey } from '/shared/data.js';
 import { heightAt, zoneAt, ZONES, SPAWN, HALF, SIZE } from '/shared/terrain.js';
 import { createUI } from './ui.js';
 import { li, plain } from './icons.js';
 import { createAudio } from './audio.js';
 import { enchantSetup, enchantTime } from './enchant.js';
+import { roofSpot } from './roof.js';
+import { createFx } from './combatfx.js';
 
 const $ = id => document.getElementById(id);
 // ---------- which graphics: 'low' Fast, 'high' Classic, 'hd' Realistic, 'ultra' Realistic Max ----------
@@ -87,7 +89,7 @@ function fpsReadout(dt) { const e = $('fps'); if (e.hidden === !!cfg.fps) e.hidd
 function fpsWatch(dt) { fpsReadout(dt); if (HD) { world.perf(dt); if (world.failed === true) { world.failed = 'handled'; ui.toast('This graphics card has trouble with Realistic graphics. Switching to Classic'); setTimeout(() => setGfx('high'), 1800); } if (S.me && !localStorage.kwGfx && world.slow > 6) { ui.toast('Switching to Classic graphics for a smoother game (change it in the menu: Esc)'); world.slow = -99; setTimeout(() => setGfx('high'), 1500); } return; } if (!S.me || localStorage.kwGfx || fpsT < 0) return; fpsN++; fpsT += dt; if (fpsT > 6) { if (fpsN / fpsT < 26 && !navigator.webdriver) { gfxMode = localStorage.kwGfx = 'low'; applyGfx(); ui.toast('Switched to fast graphics for a smoother game (change it in the menu: Esc)'); } fpsT = -1; } }
 
 // ---------- UI ----------
-const act = { emit, sound, useSound, select, startBuild, stations, drawMap, toggleGfx, gfxNames: GFX_NAMES, gfxMode: () => gfxMode, setGfx, cfg, setCfg, setOpt, logout, lock, padUI, recall, voiceToggle, voiceOn: () => voice.on, nextMic, micName: () => micName(), refreshMics: () => refreshMics() };
+const act = { ping: setPing, pingAt: () => S.ping, emit, sound, useSound, select, startBuild, stations, drawMap, toggleGfx, gfxNames: GFX_NAMES, gfxMode: () => gfxMode, setGfx, cfg, setCfg, setOpt, logout, lock, padUI, recall, voiceToggle, voiceOn: () => voice.on, nextMic, micName: () => micName(), refreshMics: () => refreshMics() };
 const ui = createUI(S, act);
 
 // ---------- login ----------
@@ -175,6 +177,7 @@ function start(init) {
   for (const id of init.dead) { S.dead.add(id); world.setNode(id, false); }
   init.players.forEach(addPlayer); init.animals.forEach(addAnimal); S.bulk = true; for (const c of init.camps || []) addCamp(c); init.structs.forEach(addStruct); S.bulk = false; rebuildCol(); refreshCaps();
   audio.begin();
+  try { const p = JSON.parse(localStorage.getItem('kwPing:' + S.id)); if (p && Number.isFinite(p.x) && Number.isFinite(p.z)) setPing(p, true); } catch {}
   $('login').hidden = true; $('hud').hidden = false; ui.refresh(); ui.vitals();
   ui.toast(`Welcome to Kinwild, ${init.me.name}!`, 'big'); if (init.me.quest === 0) ui.toast('Click the game to look around. Press H for help.');
   if (init.peaceful) ui.chat({ ch: 'sys', m: 'Peaceful mode: wolves will not hunt players.' });
@@ -183,7 +186,7 @@ function start(init) {
 // ---------- network events ----------
 sock.on('p+', addPlayer); sock.on('p-', id => { const p = S.players.get(id); if (p) { scene.remove(p.char); S.players.delete(id); } });
 sock.on('pu', p => { if (p.id === S.id) refreshMe(p); else if (S.me) addPlayer(p); });
-sock.on('a+', a => S.me && addAnimal(a)); sock.on('a-', id => { if (id === S.lock) S.lock = null; const a = S.animals.get(id); if (a) { puff(a.g.position.x, a.g.position.y + .5, a.g.position.z, '#ffffff', 10); if (a.hp < 60) { sound({ wolf: 'wolf_die', bear: 'bear_growl', boar: 'boar_grunt', fowl: 'hen', deer: 'deer', spider: 'spider_hiss', orc: 'boar_grunt', orc_chief: 'bear_growl' }[a.t], { ...at(a.g.position), r: a.t.startsWith('orc') ? .62 : .8, d: .1 }); sound('blunt', { ...at(a.g.position), r: .7, d: .25 }); } scene.remove(a.g); S.animals.delete(id); } });
+sock.on('a+', a => S.me && addAnimal(a)); sock.on('a-', id => { if (id === S.lock) S.lock = null; const a = S.animals.get(id); if (a) { fx.poof(a.g.position.x, a.g.position.y + .5, a.g.position.z); if (a.hp < 60) { sound({ wolf: 'wolf_die', bear: 'bear_growl', boar: 'boar_grunt', fowl: 'hen', deer: 'deer', spider: 'spider_hiss', orc: 'boar_grunt', orc_chief: 'bear_growl' }[a.t], { ...at(a.g.position), r: a.t.startsWith('orc') ? .62 : .8, d: .1 }); sound('blunt', { ...at(a.g.position), r: .7, d: .25 }); } scene.remove(a.g); S.animals.delete(id); } });
 sock.on('c+', c => S.me && addCamp(c)); sock.on('c-', dropCamp);
 sock.on('c*', c => { const o = S.camps.get(c.id); if (!o) return; o.n = c.n; o.L = c.L; if (c.done && !o.done) { o.done = 1; o.g.userData.out?.(); sound('ignite', { ...at(o), r: .6 }); } });
 sock.on('campDone', d => { ui.toast(`Orc camp cleared! +${d.xp} bonus XP`, 'big'); audio.sting('quest'); });
@@ -207,7 +210,7 @@ sock.on('chest', c => { if (!S.chest && c.t === 'chest') sound('chest'); S.chest
 sock.on('hurt', () => { $('hurt').style.opacity = 1; setTimeout(() => $('hurt').style.opacity = 0, 200); sound('hurt'); audio.danger(); });
 sock.on('tp', t => { me.x = t.x; me.y = t.y; me.z = t.z; me.vy = 0; ui.toast(t.msg, t.good ? 'good' : 'bad'); audio.sting(t.good ? 'zone' : 'down'); });
 sock.on('ah', ([id, hp]) => { const a = S.animals.get(id); if (a) a.hp = hp; });
-sock.on('bolt', b => { const o = new THREE.Vector3(...b.o), t = new THREE.Vector3(...b.t); for (let i = 0; i <= 6; i++) { const q = o.clone().lerp(t, i / 6); puff(q.x, q.y, q.z, '#9be37a', 1); } });
+sock.on('bolt', b => { if (S.me) fx.bolt(b); });
 let partySig = '';
 sock.on('party', v => { S.party = v.party; S.pinv = v.inv; partyHud(); const sig = JSON.stringify([v.inv, v.party?.leader, v.party?.m.map(m => m.id)]); if (sig !== partySig) { partySig = sig; if (ui.tab === 'who') ui.render(); } });      // health ticks every second; only redraw the panel when the party itself changes
 sock.on('trade', v => { S.trade = v; if (v && ui.tab !== 'trade') ui.open('trade'); else if (!v && ui.tab === 'trade') ui.close(); else if (ui.tab) ui.render(); });
@@ -217,13 +220,18 @@ sock.on('fished', f => { S.fishing = false; if (f.ok) { ui.toast('You caught a f
 sock.on('sw', id => { const p = S.players.get(id); if (p) { p.char.userData.swing = 1; sound('whoosh', at(p.char.position)); } });
 // the server says what was hit, so you only hear a blow that really landed (the colour of the sparks tells what it was made of)
 const HITS = { '#b98450': 'chop', '#8a5a33': 'blunt', '#9aa0a6': 'mine', '#7dbb5a': 'pick', '#c0392b': 'flesh', '#bbbbbb': 'blunt' };
-sock.on('fx', f => { const k = f.k === 'hit' ? HITS[f.c] : f.k; if (S.me && k) { sound(k, { at: [f.x, f.y, f.z], d: f.k === 'hit' && k !== 'pick' ? .1 : 0 }); if (k === 'flesh' && Math.hypot(f.x - me.x, f.z - me.z) < 5) audio.danger(); } if (f.k === 'hit') puff(f.x, f.y, f.z, f.c, 7); else if (f.k === 'heal') puff(f.x, f.y, f.z, '#7dff8a', 9); else if (f.k === 'taunt') puff(f.x, f.y, f.z, '#ffd84a', 14); });
-sock.on('arrow', a => { if (Math.hypot(a.o[0] - me.x, a.o[2] - me.z) > 1.5) sound('bow', { at: a.o }); sound('arrowhit', { at: [a.o[0] + a.d[0] * a.len, a.o[1] + a.d[1] * a.len, a.o[2] + a.d[2] * a.len], d: a.len / 70 }); arrows.push({ m: arrowMesh(a), o: new THREE.Vector3(...a.o), d: new THREE.Vector3(...a.d), t: 0, len: a.len }); });
+const MATERIAL = { chop: 'wood', blunt: 'blunt', mine: 'stone', pick: 'leaf', flesh: 'flesh' };
+sock.on('fx', f => {
+  if (!S.me) return; const k = f.k === 'hit' ? HITS[f.c] : f.k === 'gheal' ? 'magic' : f.k === 'block' ? null : f.k, who = f.id && (f.id === S.id ? me.char : S.players.get(f.id)?.char);
+  if (k) sound(k, { at: [f.x, f.y, f.z], d: (f.dl || 0) + (f.k === 'hit' && k !== 'pick' ? .1 : 0) }); if (k === 'flesh' && Math.hypot(f.x - me.x, f.z - me.z) < 5) audio.danger();
+  if (f.k === 'hit') fx.wait(f.dl || .08, () => fx.hit({ ...f, m: f.c === '#8a5a33' ? 'wood' : MATERIAL[k] }));       // melee lands a moment after the swing starts
+  else if (f.k === 'block') { sound('blunt', { at: [f.x, f.y, f.z] }); sound('mine', { at: [f.x, f.y, f.z], v: .55, r: 1.25 }); if (who?.userData.shield) who.userData.shield.b = 1; fx.block(f, who); if (f.id === S.id) audio.danger(); }
+  else fx[f.k]?.(f, who);
+});
+sock.on('arrow', a => { if (Math.hypot(a.o[0] - me.x, a.o[2] - me.z) > 1.5) sound('bow', { at: a.o }); sound('arrowhit', { at: [a.o[0] + a.d[0] * a.len, a.o[1] + a.d[1] * a.len, a.o[2] + a.d[2] * a.len], d: a.len / 70 }); fx.arrow(a); });
 
 // ---------- particles & arrows ----------
-const parts = [], pgeo = new THREE.BoxGeometry(.12, .12, .12), arrows = [];
-function puff(x, y, z, c, n) { for (let i = 0; i < n; i++) { const m = new THREE.Mesh(pgeo, new THREE.MeshBasicMaterial({ color: c })); m.position.set(x, y, z); scene.add(m); parts.push({ m, vx: (Math.random() - .5) * 4, vy: 2 + Math.random() * 3, vz: (Math.random() - .5) * 4, life: .6 }); } }
-function arrowMesh(a) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, 1, 4), new THREE.MeshBasicMaterial({ color: '#e8dcc0' })); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...a.d)); scene.add(m); return m; }
+const fx = createFx(scene, camera, HD, heightAt);
 
 // ---------- input ----------
 const held = () => S.me?.inv[S.sel], heldDef = () => { const it = held(); return it ? ITEMS[it.id] : null; };
@@ -245,7 +253,7 @@ addEventListener('keydown', e => {
   if (S.build) {          // build mode has its own keys
     if (e.code.startsWith('Digit')) pickCat(+e.code.slice(5) - 1);
     if (e.code === 'KeyQ') cyclePiece(-1); if (e.code === 'KeyE') cyclePiece(1);
-    if (e.code === 'KeyR') { S.build.r = (S.build.r + 1) % 4; S.build.turned = true; }
+    if (e.code === 'KeyR') turnPiece();
     if (e.code === 'KeyF') toggleFly();
     if (e.code === 'KeyX' || e.code === 'Delete') removeAimed();
     return;
@@ -416,6 +424,7 @@ function mkGhost(o) {
 }
 function ghostShape(v) { const b = S.build; if (!b || b.v === v) return; b.v = v; const pos = b.ghost.position.clone(), rot = b.ghost.rotation.y; scene.remove(b.ghost); b.ghost = mkGhost({ t: b.t, d: {}, v }); b.ghost.position.copy(pos); b.ghost.rotation.y = rot; scene.add(b.ghost); }       // gables change shape to fit the roof
 function stopBuild() { if (!S.build) return; scene.remove(S.build.ghost); S.build = null; S.fly = null; hiBox.visible = false; $('buildbar').hidden = true; ui.hotbar(); $('hotbar').hidden = false; }
+function turnPiece() { const b = S.build, k = STRUCTS[b.t].kind; b.r = ((k === 'slope' || k === 'roof') && b.shown != null ? b.shown + 1 : b.r + 1) % 4; b.turned = true; }        // turns on from what the preview shows
 function cyclePiece(dir) { const c = BUILD_CATS[catOf(S.build.t)][2], i = c.indexOf(S.build.t); startBuild(c[(i + dir + c.length) % c.length]); sound('ui_tick'); }
 function pickCat(i) { if (!BUILD_CATS[i]) return; startBuild(lastPick[i]); sound('ui_tick'); }
 function takeApart() { if (S.target?.k !== 's') return; swingAnim(); emit('demolish', { id: S.target.s.id }); sound('whoosh', { v: .6 }); }
@@ -475,11 +484,14 @@ function placement() {
     else if (d.kind === 'foundation' && hk === 'foundation') { ax -= fx * .5; az -= fz * .5; }
   } else if (S.fly) [ax, az] = flyAim(me.y + (over || d.gable ? 3 : 0));
   else { const reach = d.kind === 'place' || d.kind === 'stairs' ? 2.6 : over ? 1.5 : 3.2; ax = me.x + fx * reach; az = me.z + fz * reach; }
+  if (d.kind === 'slope' || d.kind === 'roof') {
+    const o = camera.position, dir = camera.getWorldDirection(new THREE.Vector3()), sp = roofSpot(d.kind, S.structs.values(), o, dir, hit, faceDir(), b.turned ? b.r : null, S.fly ? o : me, S.fly ? 30 : 18);
+    if (sp) return sp; return { x: Math.round(ax / 4) * 4, y: me.y + 3, z: Math.round(az / 4) * 4, r: b.turned ? b.r : faceDir(), no: b.turned ? 'No room for a roof facing that way. Press R to turn it' : 'A roof needs walls under it. Build walls first, then aim at them' };
+  }
   const cx = Math.round(ax / 4) * 4, cz = Math.round(az / 4) * 4;
   let base = null, bd = 11; for (const s of S.structs.values()) if (STRUCTS[s.t].kind === 'foundation') { const q = Math.hypot(s.x - cx, s.z - cz); if (q < bd && Math.abs(s.y - hy) < 12) { bd = q; base = s.y; } }
   base ??= Math.max(heightAt(cx - 2, cz - 2), heightAt(cx + 2, cz - 2), heightAt(cx - 2, cz + 2), heightAt(cx + 2, cz + 2), .2) + .35;
   const occ = (kind, x, y, z, r) => { for (const s of S.structs.values()) if (STRUCTS[s.t].kind === kind && Math.abs(s.x - x) < .3 && Math.abs(s.z - z) < .3 && Math.abs(s.y - y) < .5 && (kind !== 'wall' || s.r === r)) return true; return false; };
-  const wallTop = () => { let top = -1; for (const s of S.structs.values()) { const sd = STRUCTS[s.t]; if (sd.kind !== 'wall' || sd.gable || sd.h === 2 || s.t === 'fence') continue; if (Math.abs(s.x - cx) > 2.3 || Math.abs(s.z - cz) > 2.3 || Math.abs(s.x - cx) + Math.abs(s.z - cz) > 2.3) continue; const L = Math.round((s.y - base) / 3); if (L >= 0 && L <= 2) top = Math.max(top, L); } return top; };
   const lvAt = (max, off = .25) => Math.max(0, Math.min(max, Math.floor((hy - base + off) / 3)));
   switch (d.kind) {
     case 'foundation': {      // level with the ones around it, but where the hill is higher than that it steps up instead of ending up underground
@@ -508,23 +520,6 @@ function placement() {
       return { x, y: base + 3 * L, z, r, L };
     }
     case 'floor': { let L = Math.max(0, Math.min(2, Math.round((hy - base) / 3) - 1)); while (L < 2 && occ('floor', cx, base + 3 * (L + 1), cz)) L++; return { x: cx, y: base + 3 * (L + 1), z: cz, r: 0, L }; }
-    case 'slope': {           // rises away from where you look (R to turn it); continues the row beside it, or stacks onto the high edge of the slope below
-      const want = b.turned ? b.r : faceDir(), hs = hit?.s && STRUCTS[hit.s.t].kind === 'slope' ? hit.s : null;
-      // the slope you point at comes first, then slopes facing the way you look
-      const cands = [...S.structs.values()].filter(s => STRUCTS[s.t].kind === 'slope' && (!b.turned || s.r === want)).sort((p, q) => (p === hs ? -2 : p.r === want ? -1 : 0) - (q === hs ? -2 : q.r === want ? -1 : 0));
-      for (const s of cands) {
-        const sv = SIDE(s.r), dv = DIRS[s.r];
-        if (Math.abs(Math.abs((cx - s.x) * sv[0] + (cz - s.z) * sv[1]) - 4) < .3 && Math.abs((cx - s.x) * sv[1] - (cz - s.z) * sv[0]) < .3 && (s === hs || Math.abs(s.y - hy) < 1.6)) return { x: cx, y: s.y, z: cz, r: s.r };      // carries on the row beside it
-        if (Math.abs(s.x + 4 * dv[0] - cx) < .3 && Math.abs(s.z + 4 * dv[1] - cz) < .3) return { x: cx, y: s.y + 2, z: cz, r: s.r };      // stacks on its high edge
-      }
-      return { x: cx, y: base + 3 * (wallTop() + 1), z: cz, r: want };
-    }
-    case 'roof': {            // a ridge sits on the high edges of the slopes beside it, or carries on the ridge next to it
-      let r = b.turned ? b.r % 2 : faceDir() % 2, y = base + 3 * (wallTop() + 1), found = false;
-      for (const s of S.structs.values()) if (STRUCTS[s.t].kind === 'roof') { const sv = SIDE(s.r); if (Math.abs(Math.abs((cx - s.x) * sv[0] + (cz - s.z) * sv[1]) - 4) < .3 && Math.abs((cx - s.x) * sv[1] - (cz - s.z) * sv[0]) < .3) { r = s.r; y = s.y; found = true; break; } }
-      if (!found) for (const s of S.structs.values()) if (STRUCTS[s.t].kind === 'slope') { const dv = DIRS[s.r]; if (Math.abs(s.x + 4 * dv[0] - cx) < .3 && Math.abs(s.z + 4 * dv[1] - cz) < .3) { r = s.r % 2; y = s.y + 2; break; } }
-      return { x: cx, y, z: cz, r };
-    }
     case 'stairs': {          // a flight placed just past the top of another one continues it: same direction, one level up (4 flights high)
       let r = b.r, L = lvAt(3);
       for (const s of S.structs.values()) if (STRUCTS[s.t].kind === 'stairs') {
@@ -537,7 +532,7 @@ function placement() {
     default: { const x = Math.round(ax * 2) / 2, z = Math.round(az * 2) / 2; return { x, y: groundAt(x, z, (hit ? hy : me.y) + .5), z, r: b.r }; }
   }
 }
-function placeBuild() { const { x, y, z, r, v } = placement(); emit('place', { t: S.build.t, x, y, z, r, v }, r => { if (r?.err) ui.toast(r.err, 'bad'); }); }
+function placeBuild() { const { x, y, z, r, v, no } = placement(); if (no) return ui.toast(no, 'bad'); emit('place', { t: S.build.t, x, y, z, r, v }, r => { if (r?.err) ui.toast(r.err, 'bad'); }); }
 // Roof ends close themselves: a slope or ridge with no roof piece beside it gets a triangle on that side.
 function capsOf(s) {
   const k = STRUCTS[s.t].kind; if (k !== 'slope' && k !== 'roof') return null;
@@ -633,15 +628,33 @@ function mapDots(x, toPx, scale) {
   for (const p of S.players.values()) dot(p.char.position.x, p.char.position.z, S.party?.m.some(m => m.id === p.id) ? '#8fe08a' : p.col || '#d5dad4', 4 * scale);
   const [px, py] = toPx(me.x, me.z); x.save(); x.translate(px, py); x.rotate(-me.yaw + Math.PI); x.fillStyle = '#fff'; x.strokeStyle = 'rgba(8,12,12,.9)'; x.lineWidth = 1.6 * scale; x.beginPath(); x.moveTo(0, -7 * scale); x.lineTo(5 * scale, 6 * scale); x.lineTo(-5 * scale, 6 * scale); x.closePath(); x.fill(); x.stroke(); x.restore();
 }
-function drawMini() { const c = $('mini'), W = c.width, x = c.getContext('2d'), R = 80, s = W / (R * 2); x.fillStyle = '#2b5063'; x.fillRect(0, 0, W, W); x.imageSmoothingQuality = 'high'; x.drawImage(mapImg, (me.x - R + HALF) / MPP, (me.z - R + HALF) / MPP, 2 * R / MPP, 2 * R / MPP, 0, 0, W, W); mapDots(x, (wx, wz) => [(wx - me.x + R) * s, (wz - me.z + R) * s], 2); }
+// ---------- map marker ----------
+// Click the map to mark a place. It shows on the compass with its distance, on both maps and as a light in the world, and your party sees it too.
+const PING = '#5fd4ff', pings = new Map();
+function setPing(p, quiet) {
+  S.ping = p; try { p ? localStorage.setItem('kwPing:' + S.id, JSON.stringify(p)) : localStorage.removeItem('kwPing:' + S.id); } catch {} emit('ping', p || {}); compKey = ''; if (!quiet) sound(p ? 'ui_map' : 'ui_tick');
+}
+const allPings = () => [...(S.ping ? [{ ...S.ping, id: S.id, c: PING }] : []), ...(S.party?.m || []).filter(m => m.ping && m.id !== S.id).map(m => ({ ...m.ping, id: m.id, n: m.name, c: '#8fe08a' }))];
+function pinShape(x, px, py, r, c) { x.fillStyle = c; x.strokeStyle = 'rgba(8,12,12,.9)'; x.lineWidth = r * .28; x.lineJoin = 'round'; x.beginPath(); x.arc(px, py - r * 1.5, r, Math.PI * .85, Math.PI * .15); x.lineTo(px, py); x.closePath(); x.stroke(); x.fill(); x.fillStyle = 'rgba(8,12,12,.9)'; x.beginPath(); x.arc(px, py - r * 1.5, r * .36, 0, 7); x.fill(); }
+const beamGeo = new THREE.CylinderGeometry(.35, .35, 60, 12, 1, true).translate(0, 30, 0);
+function stepPings(t) {
+  const l = allPings(); for (const p of l) { let b = pings.get(p.id); if (!b) { b = new THREE.Mesh(beamGeo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { c: { value: new THREE.Color().setStyle(p.c, THREE.LinearSRGBColorSpace) }, t: { value: 0 }, k: { value: 1 } }, vertexShader: 'varying float y,f;void main(){y=position.y/60.;vec3 n=normalize(normalMatrix*normal);vec4 m=modelViewMatrix*vec4(position,1.);f=abs(dot(n,normalize(-m.xyz)));gl_Position=projectionMatrix*m;}', fragmentShader: 'uniform vec3 c;uniform float t,k;varying float y,f;void main(){float a=pow(1.-y,2.2)*f*f*(.55+.12*sin(t*3.-y*60.))*k;gl_FragColor=vec4(c*a,1.);}' })); b.frustumCulled = false; scene.add(b); pings.set(p.id, b); }
+    const d = Math.hypot(p.x - me.x, p.z - me.z); b.position.set(p.x, Math.max(0, heightAt(p.x, p.z)) - .5, p.z); const w = Math.max(1, d / 60); b.scale.set(w, 1 + d / 200, w); b.material.uniforms.t.value = t; b.material.uniforms.k.value = Math.min(1, Math.max(0, (d - 4) / 12)); }
+  for (const [id, b] of pings) if (!l.some(p => p.id === id)) { scene.remove(b); b.material.dispose(); pings.delete(id); }
+  if (S.ping && Math.hypot(S.ping.x - me.x, S.ping.z - me.z) < 5) { setPing(null, true); ui.toast('You reached your marker', 'good'); sound('ui_map'); if (ui.tab === 'map') ui.render(); }
+}
+function drawMini() { const c = $('mini'), W = c.width, x = c.getContext('2d'), R = 80, s = W / (R * 2); x.fillStyle = '#2b5063'; x.fillRect(0, 0, W, W); x.imageSmoothingQuality = 'high'; x.drawImage(mapImg, (me.x - R + HALF) / MPP, (me.z - R + HALF) / MPP, 2 * R / MPP, 2 * R / MPP, 0, 0, W, W); mapDots(x, (wx, wz) => [(wx - me.x + R) * s, (wz - me.z + R) * s], 2);
+  for (const p of allPings()) { let dx = (p.x - me.x) * s, dz = (p.z - me.z) * s; const d = Math.hypot(dx, dz), m = W / 2 - 16, q = d > m ? m / d : 1; pinShape(x, W / 2 + dx * q, W / 2 + dz * q + (q < 1 ? 8 : 0), 8, p.c); } }
 // Heading strip at the top of the screen, with your bed and party on it
 let compKey = '';
 function drawCompass() {
-  const h = -cam.yaw, key = [h.toFixed(3), me.x.toFixed(0), me.z.toFixed(0), S.party?.m.length || 0].join(); if (key === compKey) return; compKey = key;
+  const h = -cam.yaw, key = [h.toFixed(3), me.x.toFixed(0), me.z.toFixed(0), S.party?.m.length || 0, allPings().map(p => p.x + ':' + p.z)].join(); if (key === compKey) return; compKey = key;
   const c = $('compass'), x = c.getContext('2d'), W = c.width, k = W / 2.6, at = a => W / 2 + Math.atan2(Math.sin(a - h), Math.cos(a - h)) * k; x.clearRect(0, 0, W, 68); x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowBlur = 5; x.textAlign = 'center'; x.fillStyle = '#fff';
   for (let i = 0; i < 24; i++) { const px = at(i * Math.PI / 12); if (px < 0 || px > W) continue; const n = { 0: 'N', 3: 'NE', 6: 'E', 9: 'SE', 12: 'S', 15: 'SW', 18: 'W', 21: 'NW' }[i]; if (n) { x.font = `600 ${n.length > 1 ? 24 : 34}px "Barlow Condensed", sans-serif`; x.globalAlpha = n.length > 1 ? .75 : 1; x.fillText(n, px, 34); } else { x.globalAlpha = .5; x.fillRect(px - 1, 16, 2, 14); } }
   x.globalAlpha = 1; const mark = (wx, wz, col) => { const px = at(Math.atan2(wx - me.x, me.z - wz)); x.fillStyle = col; x.beginPath(); x.moveTo(px, 44); x.lineTo(px + 9, 55); x.lineTo(px, 66); x.lineTo(px - 9, 55); x.fill(); };
   for (const s of S.structs.values()) if (s.t === 'bed' && s.o === S.id) mark(s.x, s.z, '#e6b566'); if (S.party) for (const p of S.players.values()) if (S.party.m.some(m => m.id === p.id)) mark(p.char.position.x, p.char.position.z, '#8fe08a');
+  for (const p of allPings()) {        // map markers stay on the strip: one that is behind you waits at the edge
+    const px = Math.max(W * .13, Math.min(W * .87, at(Math.atan2(p.x - me.x, me.z - p.z)))), d = Math.hypot(p.x - me.x, p.z - me.z); x.globalAlpha = 1; pinShape(x, px, 62, 11, p.c); x.font = '600 21px "Barlow Condensed", sans-serif'; x.textAlign = 'left'; x.fillStyle = p.c; x.fillText(d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km', px + 16, 60); x.textAlign = 'center'; }
   x.fillStyle = '#e6b566'; x.fillRect(W / 2 - 1.5, 0, 3, 10);
 }
 function drawMap(c) {
@@ -654,6 +667,7 @@ function drawMap(c) {
   }
   for (const c of S.camps.values()) { if (c.done) continue; const px = (c.x + HALF) * k, py = (c.z + HALF) * k; x.font = `600 ${12 * z1}px "Barlow Condensed", sans-serif`; x.lineWidth = 3 * z1; x.strokeStyle = 'rgba(8,12,12,.85)'; x.strokeText(`Orcs ${c.L}`, px, py + 19 * z1); x.fillStyle = conColor(c.L, lv); x.fillText(`Orcs ${c.L}`, px, py + 19 * z1); }
   x.restore(); mapDots(x, (wx, wz) => [(wx + HALF) * k, (wz + HALF) * k], 1.25 * z1);
+  for (const p of allPings()) { const px = (p.x + HALF) * k, py = (p.z + HALF) * k; pinShape(x, px, py, 7 * z1, p.c); if (p.n) { x.font = `600 ${12 * z1}px "Barlow Condensed", sans-serif`; x.textAlign = 'center'; x.lineWidth = 3 * z1; x.strokeStyle = 'rgba(8,12,12,.85)'; x.strokeText(p.n, px, py + 12 * z1); x.fillStyle = p.c; x.fillText(p.n, px, py + 12 * z1); } }
 }
 
 // ---------- gamepad ----------
@@ -702,7 +716,7 @@ function pollPad(dt) {
   const ls = cfg.padSens / 100; cam.yaw -= rx * 2.9 * ls * dt; const [plo, phi] = pitchLim(); cam.pitch = Math.min(phi, Math.max(plo, cam.pitch + ry * 1.9 * ls * dt * (cfg.invY ? -1 : 1)));
   if (hit(10)) pad.run = true; if (Math.hypot(lx, ly) < .3) pad.run = false;
   if (hit(7)) primary();
-  if (hit(2)) { if (S.build) { S.build.r = (S.build.r + 1) % 4; S.build.turned = true; } else interact(); }
+  if (hit(2)) { if (S.build) turnPiece(); else interact(); }
   if (hit(3)) { if (S.build) removeAimed(); else ui.open('bag'); }
   if (hit(1)) { if (S.build) stopBuild(); else ability(); }
   if (!S.fly) { if (b[6]) { pad.lt = (pad.lt || 0) + dt; if (pad.lt > .45 && !pad.ltDone) { pad.ltDone = true; S.sneak = !S.sneak; ui.toast(S.sneak ? 'Sneaking…' : 'Standing up'); } } else { if (pad.lt > 0 && !pad.ltDone) cycleTarget(1); pad.lt = 0; pad.ltDone = false; } }
@@ -865,8 +879,7 @@ function frame() {
     const f = 1 - Math.exp(-dt * 12);
     for (const p of S.players.values()) { const c = p.char.position, moved = Math.hypot(p.tx - c.x, p.tz - c.z); c.x += (p.tx - c.x) * f; c.y += (p.ty - c.y) * f; c.z += (p.tz - c.z) * f; p.char.rotation.y = lerpAng(p.char.rotation.y, p.tr, f); G.animateCharacter(p.char, dt, [0, 5, 8.5, 2.4, 3][p.a] || (moved > .05 ? 4 : 0), p.a); }
     for (const a of S.animals.values()) { const c = a.g.position; c.x += (a.tx - c.x) * f; c.y += (a.ty - c.y) * f; c.z += (a.tz - c.z) * f; a.g.rotation.y = lerpAng(a.g.rotation.y, a.tr, f); G.animateAnimal(a.g, dt, a.mv); }
-    for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; p.vy -= 12 * dt; p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt; if (p.life <= 0) { scene.remove(p.m); p.m.material.dispose(); parts.splice(i, 1); } }
-    for (let i = arrows.length - 1; i >= 0; i--) { const a = arrows[i]; a.t += dt * 70; const t = Math.min(a.t, a.len); a.m.position.copy(a.o).addScaledVector(a.d, t); a.m.position.y -= .0015 * t * t; if (a.t > a.len + 30) { scene.remove(a.m); arrows.splice(i, 1); } }
+    fx.swing(me.char, heldDef()?.tool, enchOf(held())); for (const p of S.players.values()) { const h = p.char.userData.held; if (h && p.char.userData.swing > 0) { const [id, q, st] = String(h).split(':'); fx.swing(p.char, ITEMS[id]?.tool, +q ? st : ''); } } fx.update(dt, time);
     for (const s of S.structs.values()) { const u = s.g.userData; if (u.flame) { const k = 1 + Math.sin(time * 11 + s.id) * .12 + Math.sin(time * 23 + s.id) * .08; u.flame.scale.set(k, 1 + Math.sin(time * 15 + s.id) * .2, k); } }
     // targeting + prompt
     S.target = S.build ? null : findTarget();
@@ -875,11 +888,12 @@ function frame() {
     if (S.target && !(S.target.k === 's' && heldDef()?.tool === 'hammer')) { const t = S.target; ring.visible = true; ring.position.set(t.x, Math.max(t.y, groundAt(t.x, t.z, me.y + 2)) + .12, t.z); ring.scale.setScalar(t.r * (1 + Math.sin(time * 5) * .05)); } else ring.visible = false;
     if (S.build) {
       const b = S.build, prev = b.hit?.s; b.hit = buildAim(); const p = placement(); if (STRUCTS[b.t].gable) ghostShape(p.v);
-      const g = b.ghost; g.position.set(p.x, p.y, p.z); g.rotation.y = p.r * Math.PI / 2;
-      const d = STRUCTS[b.t], ok = S.me.skills.building.l >= d.lvl && Object.entries(d.cost).every(([k, n]) => ui.count(k) >= n); g.userData.gmat.color.set(ok && !taken(d.kind, p) ? '#7dff8a' : '#ff6a4a');
+      const g = b.ghost; g.position.set(p.x, p.y, p.z); g.rotation.y = p.r * Math.PI / 2; b.shown = p.r;
+      const d = STRUCTS[b.t], ok = S.me.skills.building.l >= d.lvl && Object.entries(d.cost).every(([k, n]) => ui.count(k) >= n); g.userData.gmat.color.set(ok && !p.no && !taken(d.kind, p) ? '#7dff8a' : '#ff6a4a');
       const hs = b.hit?.s; hiBox.visible = !!hs; if (hs) hiBox.setFromObject(hs.g); if (hs !== prev) buildBar();
     }
     netT += dt; if (netT > .08) { netT = 0; const m = [+me.x.toFixed(2), +me.y.toFixed(2), +me.z.toFixed(2), +me.yaw.toFixed(2), me.mode]; const key = m.join(); if (key !== lastSent) { lastSent = key; sock.volatile.emit('mv', m); } }
+    stepPings(time);
     slowT += dt; if (slowT > .25) {
       slowT = 0; targetFrame(); $('prompt').innerHTML = ui.tab ? '' : promptFor(S.target); ui.stam(); drawMini();
       // zone, class ability and buff readouts
@@ -902,4 +916,4 @@ function frame() {
   if (HD) world.render(camera); else renderer.render(scene, camera);
 }
 frame();
-window.KW = { scene, world, camera, G, toggleView, buildAim, me, cam, S, primary, interact, startBuild, placement, select, ui, cfg, audio, emit, voice, osk, oskOpen, ability, recall, toggleFly };
+window.KW = { scene, world, camera, G, toggleView, buildAim, me, cam, S, primary, interact, startBuild, placement, select, ui, cfg, audio, emit, voice, osk, oskOpen, ability, recall, toggleFly, fx, setPing };
